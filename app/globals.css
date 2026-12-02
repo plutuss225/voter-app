@@ -129,6 +129,11 @@
     background: #fff;
   }
 
+  .print-summary:not(.print-summary-last) {
+    break-after: page;
+    page-break-after: always;
+  }
+
   .print-slip-template {
     position: absolute;
     inset: 0;

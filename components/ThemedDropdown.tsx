@@ -19,6 +19,7 @@ interface ThemedDropdownProps<Value extends string> {
   triggerClassName?: string
   menuClassName?: string
   menuAlignment?: 'left' | 'right'
+  menuPlacement?: 'top' | 'bottom'
 }
 
 export function ThemedDropdown<Value extends string>({
@@ -31,6 +32,7 @@ export function ThemedDropdown<Value extends string>({
   triggerClassName = '',
   menuClassName = '',
   menuAlignment = 'right',
+  menuPlacement = 'bottom',
 }: ThemedDropdownProps<Value>) {
   const [isOpen, setIsOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -103,7 +105,9 @@ export function ThemedDropdown<Value extends string>({
           id={menuId}
           role="menu"
           aria-label={label}
-          className={`absolute ${menuAlignment === 'left' ? 'left-0' : 'right-0'} z-50 mt-1.5 min-w-48 rounded-xl border border-[#ebe5de] bg-white p-1.5 shadow-[0_12px_28px_rgba(54,42,30,0.16)] ${menuClassName}`}
+          className={`absolute ${menuAlignment === 'left' ? 'left-0' : 'right-0'} ${
+            menuPlacement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          } z-50 min-w-48 rounded-xl border border-[#ebe5de] bg-white p-1.5 shadow-[0_12px_28px_rgba(54,42,30,0.16)] ${menuClassName}`}
         >
           {options.map((option, index) => {
             const isSelected = option.value === value
