@@ -7,18 +7,15 @@ import { ThemedDropdown } from '@/components/ThemedDropdown'
 import {
   ChevronDown,
   Search,
-  Menu,
   Users,
   MapPin,
-  SlidersHorizontal,
   X,
   ChevronRight,
   UserRound,
 } from 'lucide-react'
-import { voters, wards, type Voter } from '@/lib/voters-data'
+import { voters, wards } from '@/lib/voters-data'
 import { useLanguage } from '@/components/LanguageProvider'
 
-type AgeRange = '' | '18-35' | '36-60' | 'over-60'
 type SortOption = '' | 'name-asc' | 'name-desc' | 'age-asc' | 'age-desc'
 
 export default function SearchPage() {
@@ -26,11 +23,6 @@ export default function SearchPage() {
   const [query, setQuery] = useState('')
   const [ward, setWard] = useState(wards[0])
   const [wardOpen, setWardOpen] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [filterOpen, setFilterOpen] = useState(false)
-  const [statusFilter, setStatusFilter] = useState<Voter['status'] | ''>('')
-  const [genderFilter, setGenderFilter] = useState<Voter['gender'] | ''>('')
-  const [ageRange, setAgeRange] = useState<AgeRange>('')
   const [sortBy, setSortBy] = useState<SortOption>('')
   const searchInputRef = useRef<HTMLInputElement>(null)
 
@@ -39,15 +31,9 @@ export default function SearchPage() {
       voters.filter(
         (voter) =>
           voter.ward === ward &&
-          `${voter.name} ${voter.id}`.toLowerCase().includes(query.toLowerCase()) &&
-          (!statusFilter || voter.status === statusFilter) &&
-          (!genderFilter || voter.gender === genderFilter) &&
-          (ageRange === '' ||
-            (ageRange === '18-35' && voter.age >= 18 && voter.age <= 35) ||
-            (ageRange === '36-60' && voter.age >= 36 && voter.age <= 60) ||
-            (ageRange === 'over-60' && voter.age > 60)),
+          `${voter.name} ${voter.id}`.toLowerCase().includes(query.toLowerCase()),
       ),
-    [ageRange, genderFilter, query, statusFilter, ward],
+    [query, ward],
   )
 
   const sortedVoters = useMemo(() => {
@@ -67,12 +53,6 @@ export default function SearchPage() {
     })
   }, [filtered, sortBy])
 
-  const clearFilters = () => {
-    setStatusFilter('')
-    setGenderFilter('')
-    setAgeRange('')
-  }
-
   const handleSearchNavClick = () => {
     searchInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     setTimeout(() => {
@@ -85,19 +65,20 @@ export default function SearchPage() {
       <header className="relative overflow-visible bg-gradient-to-br from-[#f27b32] via-[#ef6b2f] to-[#d95424] text-white">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,214,152,0.26),transparent_46%)]" />
         <div className="relative mx-auto max-w-6xl px-5 pb-16 sm:px-8 sm:pb-20">
-          <div className="flex h-[76px] items-center justify-between border-b border-white/20">
+          <div className="flex h-[76px] items-center justify-end border-b border-white/20">
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setWardOpen(!wardOpen)}
                 aria-expanded={wardOpen}
-                className="flex items-center gap-2 rounded-xl bg-white/15 px-3.5 py-2.5 text-sm font-semibold backdrop-blur transition hover:bg-white/25"
+                className="flex items-center gap-2 rounded-full bg-white/20 px-4 py-2 text-sm font-semibold backdrop-blur transition hover:bg-white/25"
               >
-                <MapPin size={16} strokeWidth={2.2} />                 <span>{t(ward)}</span>
+                <MapPin size={16} strokeWidth={2.2} />
+                <span>{t(ward)}</span>
                 <ChevronDown size={15} className={`transition ${wardOpen ? 'rotate-180' : ''}`} />
               </button>
               {wardOpen && (
-                <div className="absolute left-0 top-[calc(100%+8px)] z-20 min-w-[240px] rounded-xl border border-black/5 bg-white p-1.5 text-[#282521] shadow-xl">
+                <div className="absolute right-0 top-[calc(100%+8px)] z-20 min-w-[240px] rounded-xl border border-black/5 bg-white p-1.5 text-[#282521] shadow-xl">
                   {wards.map((item) => (
                     <button
                       key={item}
@@ -116,44 +97,7 @@ export default function SearchPage() {
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              aria-label={t('Open main menu')}
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen(!menuOpen)}
-              className="grid size-10 place-items-center rounded-xl border border-white/25 bg-white/10 transition hover:bg-white/20"
-            >
-              {menuOpen ? <X size={20} /> : <Menu size={21} />}
-            </button>
           </div>
-          {menuOpen && (
-            <nav
-              aria-label={t('Main menu')}
-              className="absolute right-8 top-[66px] z-20 w-48 rounded-xl border border-black/5 bg-white p-2 text-sm text-[#282521] shadow-xl"
-            >
-              <Link
-                href="/"
-                onClick={() => setMenuOpen(false)}
-                className="block rounded-lg px-3 py-2.5 font-medium hover:bg-orange-50"
-              >
-                {t('Home Dashboard')}
-              </Link>
-              <a
-                href="#voter-list"
-                onClick={() => setMenuOpen(false)}
-                className="block rounded-lg px-3 py-2.5 font-medium hover:bg-orange-50"
-              >
-                {t('Voter directory')}
-              </a>
-              <Link
-                href="/profile"
-                onClick={() => setMenuOpen(false)}
-                className="block rounded-lg px-3 py-2.5 font-medium hover:bg-orange-50"
-              >
-                {t('Officer Profile')}
-              </Link>
-            </nav>
-          )}
           <div className="absolute -bottom-7 left-5 right-5 z-10 mx-auto max-w-6xl sm:left-8 sm:right-8">
             <form
               role="search"
@@ -202,19 +146,6 @@ export default function SearchPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-expanded={filterOpen}
-              aria-controls="voter-filters"
-              onClick={() => setFilterOpen(!filterOpen)}
-              className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium shadow-sm transition hover:border-[#dbd3ca] ${
-                filterOpen || statusFilter || genderFilter || ageRange
-                  ? 'border-[#d95424] bg-[#fff9f5] text-[#d95424]'
-                  : 'border-[#e9e5df] bg-white text-[#6f6961]'
-              }`}
-            >
-              <SlidersHorizontal size={14} /> {t('Filter')}
-            </button>
             <ThemedDropdown<SortOption>
               value={sortBy}
               label={t('Sort')}
@@ -231,76 +162,6 @@ export default function SearchPage() {
             />
           </div>
         </div>
-        {filterOpen && (
-          <div
-            id="voter-filters"
-            className="mb-5 grid gap-3 rounded-xl border border-[#ebe7e1] bg-white p-4 shadow-sm sm:grid-cols-3 sm:p-5"
-          >
-            <label className="grid gap-1.5 text-xs font-medium text-[#6f6961]">
-              {t('Record status')}
-              <ThemedDropdown<Voter['status'] | ''>
-                value={statusFilter}
-                label={t('Record status')}
-                options={[
-                  { value: '', label: t('All statuses') },
-                  { value: 'Verified', label: t('Verified') },
-                  { value: 'Active', label: t('Active') },
-                  { value: 'Under Review', label: t('Pending / Under Review') },
-                ]}
-                onChange={setStatusFilter}
-                containerClassName="block w-full"
-                triggerClassName="h-10 w-full justify-between rounded-lg border border-[#e9e5df] bg-white px-3 text-sm font-medium text-[#34302b] hover:bg-[#fff9f5]"
-                menuAlignment="left"
-                menuClassName="w-full min-w-0"
-              />
-            </label>
-            <label className="grid gap-1.5 text-xs font-medium text-[#6f6961]">
-              {t('Gender')}
-              <ThemedDropdown<Voter['gender'] | ''>
-                value={genderFilter}
-                label={t('Gender')}
-                options={[
-                  { value: '', label: t('All genders') },
-                  { value: 'Male', label: t('Male') },
-                  { value: 'Female', label: t('Female') },
-                  { value: 'Other', label: t('Other') },
-                ]}
-                onChange={setGenderFilter}
-                containerClassName="block w-full"
-                triggerClassName="h-10 w-full justify-between rounded-lg border border-[#e9e5df] bg-white px-3 text-sm font-medium text-[#34302b] hover:bg-[#fff9f5]"
-                menuAlignment="left"
-                menuClassName="w-full min-w-0"
-              />
-            </label>
-            <label className="grid gap-1.5 text-xs font-medium text-[#6f6961]">
-              {t('Age range')}
-              <ThemedDropdown<AgeRange>
-                value={ageRange}
-                label={t('Age range')}
-                options={[
-                  { value: '', label: t('All ages') },
-                  { value: '18-35', label: t('18-35') },
-                  { value: '36-60', label: t('36-60') },
-                  { value: 'over-60', label: t('Over 60') },
-                ]}
-                onChange={setAgeRange}
-                containerClassName="block w-full"
-                triggerClassName="h-10 w-full justify-between rounded-lg border border-[#e9e5df] bg-white px-3 text-sm font-medium text-[#34302b] hover:bg-[#fff9f5]"
-                menuAlignment="left"
-                menuClassName="w-full min-w-0"
-              />
-            </label>
-            {(statusFilter || genderFilter || ageRange) && (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="text-left text-xs font-semibold text-[#d95424] hover:underline sm:col-span-3"
-              >
-                {t('Clear filters')}
-              </button>
-            )}
-          </div>
-        )}
         <div className="overflow-hidden rounded-2xl border border-[#ebe7e1] bg-white shadow-[0_2px_12px_rgba(54,42,30,0.035)]">
           <div className="hidden grid-cols-[1fr_220px] border-b border-[#f0ede8] bg-[#fcfbfa] px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#a19a92] sm:grid sm:px-6">
             <span>{t('Voter')}</span>
