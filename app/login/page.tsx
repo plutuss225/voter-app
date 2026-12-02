@@ -1,0 +1,197 @@
+'use client'
+
+import { useState, type FormEvent } from 'react'
+import { useRouter } from 'next/navigation'
+import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
+import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
+
+export default function LoginPage() {
+  const router = useRouter()
+  const [showPassword, setShowPassword] = useState(false)
+  const [notice, setNotice] = useState('')
+  const { t } = useLanguage()
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    const username = String(formData.get('username') ?? '').trim()
+    const password = String(formData.get('password') ?? '')
+
+    if (username === 'abc' && password === '12345') {
+      router.replace('/')
+      return
+    }
+
+    setNotice('Invalid username or password.')
+  }
+
+  return (
+    <main className="relative mx-auto flex min-h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#fffdfb] text-[#111827] shadow-xl sm:rounded-[28px]">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[26dvh] min-h-[112px]">
+        <div className="absolute inset-0 bg-gradient-to-br from-[#ff8a00] via-[#ff7900] to-[#f35b00]" />
+        <svg
+          viewBox="0 0 430 190"
+          preserveAspectRatio="none"
+          className="absolute inset-0 size-full"
+          aria-hidden="true"
+        >
+          <circle cx="92" cy="104" r="115" fill="none" stroke="white" strokeOpacity=".07" strokeWidth="22" />
+          <circle cx="92" cy="104" r="85" fill="none" stroke="white" strokeOpacity=".06" strokeWidth="2" />
+          <path
+            d="M0 180C65 126 116 142 175 155c73 16 153 4 255-40v75H0z"
+            fill="#fffdfb"
+          />
+        </svg>
+        <div className="absolute left-5 right-5 top-1.5 flex items-center justify-between text-[10px] font-semibold text-white">
+          <span>9:41</span>
+          <span className="flex items-center gap-1.5" aria-hidden="true">
+            <svg viewBox="0 0 18 12" className="h-3 w-[18px]" fill="currentColor">
+              <path d="M1 9.5h2v2H1zm4-2h2v4H5zm4-2h2v6H9zm4-2h2v8h-2z" />
+            </svg>
+            <svg viewBox="0 0 16 12" className="h-3 w-4" fill="currentColor">
+              <path d="M8 1.2C5.4 1.2 3.1 2.2 1.4 4l6.6 7 6.6-7C12.9 2.2 10.6 1.2 8 1.2z" />
+            </svg>
+            <span className="relative h-[9px] w-[17px] rounded-[2px] border border-white">
+              <span className="absolute inset-y-[1px] left-[1px] w-[11px] rounded-[1px] bg-white" />
+              <span className="absolute -right-[3px] top-[2px] h-[3px] w-[2px] rounded-r-sm bg-white" />
+            </span>
+          </span>
+        </div>
+
+        <div className="absolute left-1/2 top-[11px] flex -translate-x-1/2 flex-col items-center text-center text-white">
+          <svg viewBox="0 0 54 54" className="size-[48px]" fill="none" aria-hidden="true">
+            <circle cx="27" cy="27" r="23" stroke="currentColor" strokeWidth="1.5" />
+            <circle cx="27" cy="27" r="19" stroke="currentColor" strokeWidth=".7" />
+            <path d="M17 33h20M19 31V21h16v10M22 21v10m5-10v10m5-10v10M16 35h22M21 18l6-5 6 5H21z" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M24 36v5h6v-5M27 8v3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          </svg>
+          <p className="mt-0.5 text-[10px] font-bold leading-[1.15]">
+            {t('Pimpri-Chinchwad')}
+            <br />
+            {t('Municipal Corporation')}
+          </p>
+        </div>
+        <LanguageSwitcher className="absolute right-4 top-[84px] z-20 md:hidden" onOrange />
+      </div>
+
+      <section className="relative z-10 flex w-full flex-1 flex-col items-center px-7 pt-[26dvh]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-[calc(26dvh-6px)] h-[10px] bg-[#fffdfb]"
+        />
+        <h1 className="max-w-[300px] text-center font-sans text-[15px] font-bold leading-[1.22] tracking-[-0.025em] text-[#172033]">
+          {t('Ward-Wise Voter')}
+          <br />
+          {t('Information Management')}
+          <br />
+          {t('System')}
+        </h1>
+
+        <div className="mt-[clamp(20px,4.5dvh,38px)] w-full">
+          <h2 className="font-sans text-[20px] font-bold leading-[1.15] tracking-[-0.025em] text-[#172033]">
+            {t('Welcome Back!')}
+          </h2>
+          <p className="mt-0.5 text-[12px] text-[#6b7280]">{t('Please sign in to continue')}</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-[clamp(4px,1dvh,8px)] w-full">
+          <label htmlFor="username" className="sr-only">
+            {t('Username or email address')}
+          </label>
+          <div className="relative">
+            <UserRound
+              size={17}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7280]"
+            />
+            <input
+              id="username"
+              name="username"
+              type="text"
+              autoComplete="username"
+              required
+              placeholder={t('Username / Email Address')}
+              onChange={() => setNotice('')}
+              className="h-[clamp(32px,5.3dvh,44px)] w-full rounded-full border border-transparent bg-[#f0eff3] pl-10 pr-4 text-[12px] text-[#333] outline-none transition placeholder:text-[#656570] focus:border-[#ff7900] focus:ring-2 focus:ring-[#ff7900]/20"
+            />
+          </div>
+
+          <label htmlFor="password" className="sr-only">
+            {t('Password')}
+          </label>
+          <div className="relative mt-[clamp(5px,1.3dvh,10px)]">
+            <LockKeyhole
+              size={16}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7280]"
+            />
+            <input
+              id="password"
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              required
+              placeholder={t('Password')}
+              onChange={() => setNotice('')}
+              className="h-[clamp(32px,5.3dvh,44px)] w-full rounded-full border border-transparent bg-[#f0eff3] pl-10 pr-11 text-[12px] text-[#333] outline-none transition placeholder:text-[#656570] focus:border-[#ff7900] focus:ring-2 focus:ring-[#ff7900]/20"
+            />
+            <button
+              type="button"
+              aria-label={showPassword ? t('Hide password') : t('Show password')}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((visible) => !visible)}
+              className="absolute right-3 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-[#6b7280] transition hover:text-[#ff7900] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900]"
+            >
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
+
+          <div className="mt-[clamp(10px,2.2dvh,18px)] flex items-center justify-between text-[10px]">
+            <label className="flex cursor-pointer items-center gap-1.5 font-medium text-[#222]">
+              <input
+                type="checkbox"
+                name="remember"
+                className="size-3 accent-[#ff7900]"
+              />
+              {t('Remember Me')}
+            </label>
+            <button
+              type="button"
+              onClick={() => setNotice('Password reset is not available in this frontend-only demo.')}
+              className="font-semibold text-[#f4511e] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900]"
+            >
+              {t('Forgot Password?')}
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            className="mt-[clamp(12px,3.2dvh,26px)] flex h-[clamp(30px,5.5dvh,44px)] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff7900] to-[#f45b00] text-[13px] font-bold text-white shadow-[0_4px_10px_rgba(244,91,0,0.22)] transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900] active:scale-[0.99]"
+          >
+            {t('Login')}
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>
+
+          {notice && (
+            <p
+              role="status"
+              aria-live="polite"
+              className="mt-3 rounded-xl border border-[#f4d2b8] bg-[#fff8f1] px-3 py-2 text-center text-xs text-[#8a451b]"
+            >
+              {t(notice)}
+            </p>
+          )}
+        </form>
+      </section>
+
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 z-0 aspect-[880/315] w-full bg-no-repeat"
+        style={{
+          backgroundImage: "url('/login-footer.png')",
+          backgroundSize: '100% 100%',
+        }}
+      />
+    </main>
+  )
+}
