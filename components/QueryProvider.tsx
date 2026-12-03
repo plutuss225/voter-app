@@ -34,7 +34,7 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     function handleAuthFailure(error: unknown) {
       if (!isUnauthorizedError(error) || typeof window === 'undefined') return
 
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
       client.clear()
 
       const { pathname } = window.location

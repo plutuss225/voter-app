@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useMutation } from '@tanstack/react-query'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
-import { fieldExecutiveTokenStorageKey } from '@/lib/field-executive-party'
+import { fieldExecutiveTokenStorageKey, getBackendUrl } from '@/lib/api-client'
 
 interface FieldExecutiveSignin {
   identifier: string
@@ -26,7 +26,7 @@ function getApiErrorMessage(payload: unknown): string | null {
 }
 
 async function signInFieldExecutive(credentials: FieldExecutiveSignin): Promise<void> {
-  const response = await fetch('/api/auth/field-executives/signin', {
+  const response = await fetch(getBackendUrl('/field-executives/signin'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(credentials),
@@ -57,7 +57,7 @@ async function signInFieldExecutive(credentials: FieldExecutiveSignin): Promise<
     throw new Error('The sign-in service returned no authentication token.')
   }
 
-  window.sessionStorage.setItem(fieldExecutiveTokenStorageKey, responseBody.token)
+  window.localStorage.setItem(fieldExecutiveTokenStorageKey, responseBody.token)
 }
 
 export default function LoginPage() {

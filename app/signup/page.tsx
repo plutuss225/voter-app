@@ -5,6 +5,7 @@ import { useRef, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
+import { getBackendUrl } from '@/lib/api-client'
 
 interface FieldExecutiveSignup {
   name: string
@@ -33,7 +34,7 @@ function getApiErrorMessage(payload: unknown): string | null {
 }
 
 async function createFieldExecutiveAccount(input: FieldExecutiveSignup): Promise<unknown> {
-  const response = await fetch('/api/auth/field-executives/signup', {
+  const response = await fetch(getBackendUrl('/field-executives/signup'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),

@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
+import { getAuthHeaders, getBackendUrl } from '@/lib/api-client'
 
 export interface FieldExecutiveProfile {
   id?: number
@@ -55,7 +56,8 @@ function getErrorMessage(value: unknown): string | null {
 }
 
 async function fetchFieldExecutiveProfile(): Promise<FieldExecutiveProfile> {
-  const response = await fetch('/api/auth/field-executives/me', {
+  const response = await fetch(getBackendUrl('/field-executives/me'), {
+    headers: getAuthHeaders(),
     cache: 'no-store',
   })
 

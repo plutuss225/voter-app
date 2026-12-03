@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
+import { getBackendUrl } from '@/lib/api-client'
 import { fieldExecutiveTokenStorageKey } from '@/lib/field-executive-party'
 
 export interface ExecutiveVoterFamily {
@@ -259,7 +260,7 @@ export async function fetchExecutiveVotersPage(
 
   const headers: HeadersInit = {}
   if (typeof window !== 'undefined') {
-    const token = window.sessionStorage.getItem(fieldExecutiveTokenStorageKey)
+    const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
     }
@@ -267,7 +268,7 @@ export async function fetchExecutiveVotersPage(
 
   let response: Response
   try {
-    response = await fetch(`/api/field-executives/voters?${params.toString()}`, {
+    response = await fetch(getBackendUrl(`/field-executives/voters?${params.toString()}`), {
       headers,
       cache: 'no-store',
       signal,
@@ -294,7 +295,7 @@ export async function fetchExecutiveVotersPage(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
 
     throw new FieldExecutiveVotersError(
@@ -398,7 +399,7 @@ export async function getVoterDetails(
 
   const headers: HeadersInit = {}
   if (typeof window !== 'undefined') {
-    const token = window.sessionStorage.getItem(fieldExecutiveTokenStorageKey)
+    const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
     }
@@ -407,7 +408,7 @@ export async function getVoterDetails(
   let response: Response
   try {
     response = await fetch(
-      `/api/field-executives/voters/${encodeURIComponent(voterId)}`,
+      getBackendUrl(`/field-executives/voters/${encodeURIComponent(voterId)}`),
       {
         headers,
         cache: 'no-store',
@@ -436,7 +437,7 @@ export async function getVoterDetails(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
 
     throw new FieldExecutiveVotersError(
@@ -494,7 +495,7 @@ function parseVoterDetailPayload(responseBody: unknown): ExecutiveVoterDetail {
 function getAuthHeaders(): HeadersInit {
   const headers: HeadersInit = {}
   if (typeof window !== 'undefined') {
-    const token = window.sessionStorage.getItem(fieldExecutiveTokenStorageKey)
+    const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
     }
@@ -526,7 +527,7 @@ export async function updateVoterStatus(
   let response: Response
   try {
     response = await fetch(
-      `/api/field-executives/voters/${encodeURIComponent(voterId)}/status`,
+      getBackendUrl(`/field-executives/voters/${encodeURIComponent(voterId)}/status`),
       {
         method: 'PATCH',
         headers: {
@@ -560,7 +561,7 @@ export async function updateVoterStatus(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
     throw new FieldExecutiveVotersError(
       getErrorMessage(responseBody) ??
@@ -584,7 +585,7 @@ export async function updateVoterVip(
   let response: Response
   try {
     response = await fetch(
-      `/api/field-executives/voters/${encodeURIComponent(voterId)}/vip`,
+      getBackendUrl(`/field-executives/voters/${encodeURIComponent(voterId)}/vip`),
       {
         method: 'PATCH',
         headers: {
@@ -614,7 +615,7 @@ export async function updateVoterVip(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
     throw new FieldExecutiveVotersError(
       getErrorMessage(responseBody) ??
@@ -640,7 +641,7 @@ export async function updateVoterCondition(
   let response: Response
   try {
     response = await fetch(
-      `/api/field-executives/voters/${encodeURIComponent(voterId)}/condition`,
+      getBackendUrl(`/field-executives/voters/${encodeURIComponent(voterId)}/condition`),
       {
         method: 'PATCH',
         headers: {
@@ -670,7 +671,7 @@ export async function updateVoterCondition(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
     throw new FieldExecutiveVotersError(
       getErrorMessage(responseBody) ??

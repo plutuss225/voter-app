@@ -37,7 +37,7 @@ describe('fetchExecutiveVoterCounts', () => {
     const result = await fetchExecutiveVoterCounts({ wardName: 'Riverside', wardNo: '08' })
     assert.equal(
       calledUrl,
-      '/api/field-executives/reports/voter-counts?wardName=Riverside&wardNo=08',
+      'http://localhost:5000/api/field-executives/reports/voter-counts?wardName=Riverside&wardNo=08',
     )
     assert.equal(result.totalVotersCount, 1250)
     assert.equal(result.visitedVotersCount, 850)

@@ -1,12 +1,18 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { LanguageProvider } from '@/components/LanguageProvider'
+import { PwaRegister } from '@/components/PwaRegister'
 import { QueryProvider } from '@/components/QueryProvider'
 import './globals.css'
 
 export const metadata: Metadata = {
   title: 'Voter Directory | Ward Management',
   description: 'Search and browse registered voters by ward.',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'VoterApp',
+  },
   generator: 'v0.app',
   icons: {
     icon: [
@@ -46,6 +52,7 @@ export default function RootLayout({
         <QueryProvider>
           <LanguageProvider>
             {children}
+            <PwaRegister />
             {process.env.NODE_ENV === 'production' && <Analytics />}
           </LanguageProvider>
         </QueryProvider>

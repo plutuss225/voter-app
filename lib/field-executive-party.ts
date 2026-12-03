@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
+import { getBackendUrl } from '@/lib/api-client'
 
 export const fieldExecutiveTokenStorageKey = 'field-executive-token'
 
@@ -100,7 +101,7 @@ function getErrorMessage(value: unknown): string | null {
 async function fetchFieldExecutiveParty(): Promise<FieldExecutivePartyAssignment> {
   let response: Response
   try {
-    response = await fetch('/api/auth/field-executives/my-party', {
+    response = await fetch(getBackendUrl('/field-executives/my-party'), {
       cache: 'no-store',
     })
   } catch {
@@ -122,7 +123,7 @@ async function fetchFieldExecutiveParty(): Promise<FieldExecutivePartyAssignment
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
 
     throw new FieldExecutivePartyError(

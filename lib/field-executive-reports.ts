@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
+import { getBackendUrl } from '@/lib/api-client'
 import { fieldExecutiveTokenStorageKey } from '@/lib/field-executive-party'
 
 export interface ExecutiveWardReportStats {
@@ -97,7 +98,7 @@ export async function fetchExecutiveReportStats(
     Accept: 'application/json',
   }
   if (typeof window !== 'undefined') {
-    const token = window.sessionStorage.getItem(fieldExecutiveTokenStorageKey)
+    const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
     }
@@ -107,7 +108,7 @@ export async function fetchExecutiveReportStats(
   let response: Response
   try {
     response = await fetch(
-      `/api/field-executives/reports/stats${queryString ? `?${queryString}` : ''}`,
+      getBackendUrl(`/field-executives/reports/stats${queryString ? `?${queryString}` : ''}`),
       {
         headers,
         cache: 'no-store',
@@ -135,7 +136,7 @@ export async function fetchExecutiveReportStats(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
     throw new FieldExecutiveReportError(
       getErrorMessage(responseBody) ??
@@ -224,7 +225,7 @@ export async function fetchExecutiveVisitsTrend(
     Accept: 'application/json',
   }
   if (typeof window !== 'undefined') {
-    const token = window.sessionStorage.getItem(fieldExecutiveTokenStorageKey)
+    const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
     }
@@ -234,7 +235,7 @@ export async function fetchExecutiveVisitsTrend(
   let response: Response
   try {
     response = await fetch(
-      `/api/field-executives/reports/visits-trend${queryString ? `?${queryString}` : ''}`,
+      getBackendUrl(`/field-executives/reports/visits-trend${queryString ? `?${queryString}` : ''}`),
       {
         headers,
         cache: 'no-store',
@@ -262,7 +263,7 @@ export async function fetchExecutiveVisitsTrend(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
     throw new FieldExecutiveReportError(
       getErrorMessage(responseBody) ??
@@ -336,7 +337,7 @@ export async function fetchExecutiveWardProgress(
     Accept: 'application/json',
   }
   if (typeof window !== 'undefined') {
-    const token = window.sessionStorage.getItem(fieldExecutiveTokenStorageKey)
+    const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
     }
@@ -346,7 +347,7 @@ export async function fetchExecutiveWardProgress(
   let response: Response
   try {
     response = await fetch(
-      `/api/field-executives/reports/ward-progress${queryString ? `?${queryString}` : ''}`,
+      getBackendUrl(`/field-executives/reports/ward-progress${queryString ? `?${queryString}` : ''}`),
       {
         headers,
         cache: 'no-store',
@@ -371,7 +372,7 @@ export async function fetchExecutiveWardProgress(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
     throw new FieldExecutiveReportError(
       getErrorMessage(responseBody) ??
@@ -491,7 +492,7 @@ export async function fetchExecutiveVoterCounts(
     Accept: 'application/json',
   }
   if (typeof window !== 'undefined') {
-    const token = window.sessionStorage.getItem(fieldExecutiveTokenStorageKey)
+    const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
     }
@@ -501,7 +502,7 @@ export async function fetchExecutiveVoterCounts(
   let response: Response
   try {
     response = await fetch(
-      `/api/field-executives/reports/voter-counts${queryString ? `?${queryString}` : ''}`,
+      getBackendUrl(`/field-executives/reports/voter-counts${queryString ? `?${queryString}` : ''}`),
       {
         headers,
         cache: 'no-store',
@@ -526,7 +527,7 @@ export async function fetchExecutiveVoterCounts(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(fieldExecutiveTokenStorageKey)
+      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
     }
     throw new FieldExecutiveReportError(
       getErrorMessage(responseBody) ??

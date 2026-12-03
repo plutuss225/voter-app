@@ -1,15 +1,18 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import BottomNav from '@/components/BottomNav'
 import {
   Search,
   ArrowLeft,
   ShieldCheck,
   Users,
+  LogOut,
 } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLanguage } from '@/components/LanguageProvider'
+import { fieldExecutiveTokenStorageKey } from '@/lib/api-client'
 import {
   fieldExecutiveProfileQueryOptions,
   FieldExecutiveProfileError,
@@ -24,7 +27,15 @@ function formatProfileDate(value: string | null | undefined): string | undefined
 
 export default function ProfilePage() {
   const { t } = useLanguage()
+  const router = useRouter()
+  const queryClient = useQueryClient()
   const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
+
+  function handleLogout() {
+    window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+    queryClient.clear()
+    router.replace('/login')
+  }
   const profile = profileQuery.data
   const initials =
     profile?.name
@@ -224,6 +235,14 @@ export default function ProfilePage() {
                 <Users size={14} />
                 <span>{t('View Voter Directory')}</span>
               </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#f2c8bc] bg-[#fff5f2] px-4 py-2.5 text-xs font-semibold text-[#b93815] transition hover:border-[#d95424] hover:bg-[#ffe9e2]"
+              >
+                <LogOut size={14} />
+                <span>{t('Logout')}</span>
+              </button>
             </div>
           </div>
         </div>
