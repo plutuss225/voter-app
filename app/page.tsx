@@ -20,8 +20,6 @@ import {
   FileText,
   User,
   ShieldCheck,
-  Search,
-  Home,
   ArrowRight,
   X,
 } from 'lucide-react'
@@ -479,7 +477,7 @@ export default function HomePage() {
                           <rect
                             x={centerX - groupWidth / 2 + 3}
                             y={plotTop - 5}
-                            width={groupWidth - 6}
+                            width={Math.max(0, groupWidth - 6)}
                             height={plotBottom + 40 - plotTop}
                             rx="8"
                             fill="#fff3e9"
