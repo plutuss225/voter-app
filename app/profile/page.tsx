@@ -6,21 +6,70 @@ import {
   Search,
   ArrowLeft,
   ShieldCheck,
-  MapPin,
-  Building,
-  Phone,
-  Mail,
-  Award,
-  CheckCircle2,
   Users,
-  Vote,
-  Sparkles,
 } from 'lucide-react'
-import { wards, voters } from '@/lib/voters-data'
+import { useQuery } from '@tanstack/react-query'
 import { useLanguage } from '@/components/LanguageProvider'
+import {
+  fieldExecutiveProfileQueryOptions,
+  FieldExecutiveProfileError,
+} from '@/lib/field-executive-profile'
+
+function formatProfileDate(value: string | null | undefined): string | undefined {
+  if (!value) return undefined
+
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
 
 export default function ProfilePage() {
   const { t } = useLanguage()
+  const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
+  const profile = profileQuery.data
+  const initials =
+    profile?.name
+      ?.trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join('')
+      .toUpperCase() || 'FE'
+  const summaryItems = profile
+    ? [
+        { label: t('Executive ID'), value: profile.id?.toString() },
+        { label: t('Party Code'), value: profile.partyCode },
+        { label: t('Party'), value: profile.partyName },
+        {
+          label: t('Account Status'),
+          value:
+            profile.isActive === undefined
+              ? undefined
+              : t(profile.isActive ? 'Active' : 'Inactive'),
+          isActive: profile.isActive,
+        },
+      ].filter(
+        (item): item is { label: string; value: string; isActive?: boolean } =>
+          Boolean(item.value),
+      )
+    : []
+  const detailRows = profile
+    ? [
+        { label: t('Phone Number'), value: profile.phone },
+        { label: t('Email Address'), value: profile.email },
+        { label: t('Party'), value: profile.partyName },
+        { label: t('Party ID'), value: profile.partyId?.toString() },
+        { label: t('Party Code'), value: profile.partyCode },
+        { label: t('Account Created'), value: formatProfileDate(profile.createdAt) },
+        {
+          label: t('Last Login'),
+          value:
+            profile.lastLoginAt === null
+              ? t('Not recorded')
+              : formatProfileDate(profile.lastLoginAt),
+        },
+      ].filter((item): item is { label: string; value: string } => Boolean(item.value))
+    : []
+
   return (
     <main className="min-h-screen bg-[#f8f7f5] pb-24 text-[#282521] md:pb-12">
       {/* Header Banner in Orange Theme */}
@@ -36,24 +85,32 @@ export default function ProfilePage() {
               <span>{t('Back to Search')}</span>
             </Link>
             <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider backdrop-blur sm:text-xs">
-              <ShieldCheck size={13} /> {t('Official Elector Officer')}
+              <ShieldCheck size={13} />
+              {profile?.isActive === undefined
+                ? t('Field Executive')
+                : t(profile.isActive ? 'Active' : 'Inactive')}
             </span>
           </div>
 
           {/* Profile Hero Avatar & Name */}
           <div className="mt-6 flex items-center gap-4 sm:gap-5">
             <div className="avatar avatar-peach grid size-16 shrink-0 place-items-center rounded-2xl text-xl font-bold shadow-md ring-2 ring-white/30 sm:size-20 sm:text-2xl">
-              RV
+              {initials}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Rajesh Varma</h1>
-                <span className="rounded-md bg-white/20 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
-                  {t('BLO Active')}
-                </span>
+                <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                  {profile?.name || t('Field Executive')}
+                </h1>
               </div>
-              <p className="mt-0.5 text-xs text-white/90 sm:text-sm">{t('Booth Level Officer • ECI Designated')}</p>
-              <p className="font-mono text-xs text-white/80">ID: BLO-2024-DEL08</p>
+              {profile?.partyName && (
+                <p className="mt-0.5 text-xs text-white/90 sm:text-sm">{profile.partyName}</p>
+              )}
+              {profile?.id !== undefined && (
+                <p className="font-mono text-xs text-white/80">
+                  {t('Executive ID')}: {profile.id}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -62,56 +119,92 @@ export default function ProfilePage() {
       {/* Main Content Card Container */}
       <div className="relative mx-auto -mt-10 max-w-4xl px-4 sm:-mt-12 sm:px-6">
         <div className="space-y-4">
-          {/* Quick Statistics Grid */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-            <div className="rounded-2xl border border-[#ebe7e1] bg-white p-4 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8c857e]">{t('Assigned Ward')}</p>
-              <p className="mt-1 text-base font-bold text-[#d95424] sm:text-lg">{t('Ward 08')}</p>
-              <p className="text-[11px] text-[#79736d]">{t('Riverside Zone')}</p>
-            </div>
-            <div className="rounded-2xl border border-[#ebe7e1] bg-white p-4 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8c857e]">{t('Electors')}</p>
-              <p className="mt-1 text-base font-bold text-[#282521] sm:text-lg">{voters.length}</p>
-              <p className="text-[11px] text-[#79736d]">{t('Active Voters')}</p>
-            </div>
-            <div className="rounded-2xl border border-[#ebe7e1] bg-white p-4 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8c857e]">{t('Verification')}</p>
-              <p className="mt-1 text-base font-bold text-emerald-700 sm:text-lg">100%</p>
-              <p className="text-[11px] text-emerald-600">{t('All Verified')}</p>
-            </div>
-            <div className="rounded-2xl border border-[#ebe7e1] bg-white p-4 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8c857e]">{t('Booth Station')}</p>
-              <p className="mt-1 text-base font-bold text-[#282521] sm:text-lg">PS-104</p>
-              <p className="text-[11px] text-[#79736d]">{t('Govt. Sr. Sec.')}</p>
-            </div>
-          </div>
+          {(profileQuery.isPending || (profileQuery.isFetching && !profile)) && (
+            <section
+              role="status"
+              className="rounded-2xl border border-[#ebe7e1] bg-white p-5 text-sm text-[#79736d] shadow-sm"
+            >
+              {t('Loading your Field Executive profile...')}
+            </section>
+          )}
 
-          {/* Officer Details Card */}
-          <div className="rounded-2xl border border-[#ebe7e1] bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="text-sm font-bold text-[#282521] sm:text-base">{t('Duty & Jurisdiction Details')}</h2>
-            <dl className="mt-3 divide-y divide-[#f2efeb] text-xs sm:text-sm">
-              <div className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <dt className="text-[#88817a]">{t('Assembly Constituency')}</dt>
-                <dd className="font-semibold text-[#282521]">{t('AC-42 Riverside Central')}</dd>
-              </div>
-              <div className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <dt className="text-[#88817a]">{t('Polling Station Name')}</dt>
-                <dd className="font-medium text-[#282521]">{t('Government Senior Secondary School, Room 4')}</dd>
-              </div>
-              <div className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <dt className="text-[#88817a]">{t('Official Phone')}</dt>
-                <dd className="font-medium text-[#282521]">{t('+91 98112 ••••• (Helpline: 1950)')}</dd>
-              </div>
-              <div className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <dt className="text-[#88817a]">{t('Official Email')}</dt>
-                <dd className="font-medium text-[#282521]">blo.riverside08@eci.gov.in</dd>
-              </div>
-              <div className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <dt className="text-[#88817a]">{t('Electoral Roll Revision Date')}</dt>
-                <dd className="font-medium text-emerald-700">{t('Updated Today (Live Synced)')}</dd>
-              </div>
-            </dl>
-          </div>
+          {profileQuery.isError && (
+            <section
+              role="alert"
+              className="rounded-2xl border border-[#ebe7e1] bg-white p-5 shadow-sm"
+            >
+              <p className="text-sm text-[#6e6861]">{profileQuery.error.message}</p>
+              {profileQuery.error instanceof FieldExecutiveProfileError &&
+              profileQuery.error.status === 401 ? (
+                <Link
+                  href="/login"
+                  className="mt-3 inline-flex text-sm font-semibold text-[#d95424] hover:underline"
+                >
+                  {t('Login')}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void profileQuery.refetch()}
+                  disabled={profileQuery.isFetching}
+                  className="mt-3 text-sm font-semibold text-[#d95424] hover:underline disabled:opacity-60"
+                >
+                  {t('Retry')}
+                </button>
+              )}
+            </section>
+          )}
+
+          {profile && !profileQuery.isError && (
+            <>
+              {summaryItems.length > 0 && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+                  {summaryItems.map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-2xl border border-[#ebe7e1] bg-white p-4 shadow-sm"
+                    >
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8c857e]">
+                        {item.label}
+                      </p>
+                      <p
+                        className={`mt-1 break-words text-base font-bold sm:text-lg ${
+                          item.isActive === undefined
+                            ? 'text-[#d95424]'
+                            : item.isActive
+                              ? 'text-emerald-700'
+                              : 'text-rose-700'
+                        }`}
+                      >
+                        {item.value}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {detailRows.length > 0 && (
+                <div className="rounded-2xl border border-[#ebe7e1] bg-white p-5 shadow-sm sm:p-6">
+                  <h2 className="text-sm font-bold text-[#282521] sm:text-base">
+                    {t('Field Executive Profile')}
+                  </h2>
+                  <dl className="mt-3 divide-y divide-[#f2efeb] text-xs sm:text-sm">
+                    {detailRows.map((row) => (
+                      <div
+                        key={row.label}
+                        className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <dt className="text-[#88817a]">{row.label}</dt>
+                        <dd className="break-all font-medium text-[#282521] sm:text-right">
+                          {row.value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
+            </>
+          )}
 
           {/* Quick Action Link back to Voter Directory */}
           <div className="rounded-2xl border border-[#ebe7e1] bg-white p-5 shadow-sm">
@@ -129,7 +222,7 @@ export default function ProfilePage() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#ebe7e1] bg-[#faf8f5] px-4 py-2.5 text-xs font-semibold text-[#5a534c] transition hover:border-[#d95424]/40 hover:text-[#d95424]"
               >
                 <Users size={14} />
-                <span>{t('View All {count} Voters', { count: voters.length })}</span>
+                <span>{t('View Voter Directory')}</span>
               </Link>
             </div>
           </div>

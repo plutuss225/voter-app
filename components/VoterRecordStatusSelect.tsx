@@ -12,6 +12,7 @@ interface VoterRecordStatusSelectProps {
   label: string
   onChange: (status: VoterRecordStatus) => void
   menuPlacement?: 'top' | 'bottom'
+  menuClassName?: string
 }
 
 export function VoterRecordStatusSelect({
@@ -19,6 +20,7 @@ export function VoterRecordStatusSelect({
   label,
   onChange,
   menuPlacement,
+  menuClassName,
 }: VoterRecordStatusSelectProps) {
   const { t } = useLanguage()
   const options = voterRecordStatusOptions.map((option) => ({
@@ -34,6 +36,7 @@ export function VoterRecordStatusSelect({
       onChange={onChange}
       menuAlignment="right"
       menuPlacement={menuPlacement}
+      menuClassName={menuClassName}
     />
   )
 }

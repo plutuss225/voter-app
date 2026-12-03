@@ -1,10 +1,18 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
+import Link from 'next/link'
+import { useQuery } from '@tanstack/react-query'
 import BottomNav from '@/components/BottomNav'
 import { useLanguage } from '@/components/LanguageProvider'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
-import { voters, wards } from '@/lib/voters-data'
+import { fieldExecutivePartyQueryOptions } from '@/lib/field-executive-party'
+import {
+  FieldExecutiveReportError,
+  fieldExecutiveReportStatsQueryOptions,
+  fieldExecutiveVisitsTrendQueryOptions,
+  fieldExecutiveWardProgressQueryOptions,
+} from '@/lib/field-executive-reports'
 
 type Period = 'today' | 'week' | 'month'
 
@@ -44,71 +52,82 @@ const PERIOD_METRICS: Record<Period, MetricData> = {
   },
 }
 
-interface AreaProgress {
-  name: string
-  percentage: number
-  visitedCount: number
-  totalCount: number
+interface WardOptionMeta {
+  value: string
+  wardName: string
+  wardNo: string
+  label: string
 }
-
-const AREA_PROGRESS: AreaProgress[] = [
-  { name: 'Shankar Nagar', percentage: 80, visitedCount: 280, totalCount: 350 },
-  { name: 'Shivaji Chowk', percentage: 65, visitedCount: 195, totalCount: 300 },
-  { name: 'Patel Colony', percentage: 45, visitedCount: 158, totalCount: 350 },
-  { name: 'Gandhi Marg', percentage: 90, visitedCount: 225, totalCount: 250 },
-  { name: 'Subhash Nagar', percentage: 72, visitedCount: 180, totalCount: 250 },
-]
 
 export default function ReportPage() {
   const { t } = useLanguage()
   const [period, setPeriod] = useState<Period>('today')
   const [activePoint, setActivePoint] = useState<number | null>(3) // Default highlighted Thu
   const [selectedWard, setSelectedWard] = useState('all')
-  const [savedStatuses, setSavedStatuses] = useState<Record<string, string>>({})
 
-  useEffect(() => {
-    const refreshStatuses = () => {
-      const nextStatuses: Record<string, string> = {}
-      for (const voter of voters) {
-        const status = window.localStorage.getItem(`voter_status_${voter.id}`)
-        if (status) nextStatuses[voter.id] = status
-      }
-      setSavedStatuses(nextStatuses)
-    }
+  const partyQuery = useQuery(fieldExecutivePartyQueryOptions)
 
-    refreshStatuses()
-    window.addEventListener('storage', refreshStatuses)
-    window.addEventListener('focus', refreshStatuses)
+  const wardOptions = useMemo<WardOptionMeta[]>(() => {
+    const assigned = partyQuery.data?.wards ?? []
+    return assigned
+      .map((ward) => {
+        const wardNo =
+          ward.wardNo !== undefined && ward.wardNo !== null ? String(ward.wardNo).trim() : ''
+        const wardName =
+          ward.wardName?.trim() || (wardNo ? `Ward ${wardNo}` : '')
+        if (!wardName && !wardNo) return null
+        const value = `${wardNo}::${wardName}`
+        return {
+          value,
+          wardName,
+          wardNo,
+          label: wardName,
+        }
+      })
+      .filter((item): item is WardOptionMeta => item !== null)
+  }, [partyQuery.data?.wards])
 
-    return () => {
-      window.removeEventListener('storage', refreshStatuses)
-      window.removeEventListener('focus', refreshStatuses)
-    }
-  }, [])
-
-  const wardVoters =
-    selectedWard === 'all' ? voters : voters.filter((voter) => voter.ward === selectedWard)
-  const sentimentCounts = wardVoters.reduce(
-    (counts, voter) => {
-      const status = savedStatuses[voter.id] ?? voter.campaignStatus ?? 'green'
-      if (status === 'green') counts.green += 1
-      if (status === 'yellow') counts.yellow += 1
-      if (status === 'red') counts.red += 1
-      return counts
-    },
-    { green: 0, yellow: 0, red: 0 },
+  const selectedWardMeta = useMemo(
+    () => wardOptions.find((option) => option.value === selectedWard) ?? null,
+    [wardOptions, selectedWard],
   )
-  const classifiedVoterCount =
-    sentimentCounts.green + sentimentCounts.yellow + sentimentCounts.red
-  const sentimentPercentages = {
-    green: classifiedVoterCount ? (sentimentCounts.green / classifiedVoterCount) * 100 : 0,
-    yellow: classifiedVoterCount ? (sentimentCounts.yellow / classifiedVoterCount) * 100 : 0,
-    red: classifiedVoterCount ? (sentimentCounts.red / classifiedVoterCount) * 100 : 0,
-  }
 
-  const current = PERIOD_METRICS[period]
+  const reportFilters = useMemo(
+    () =>
+      selectedWardMeta
+        ? {
+            wardName: selectedWardMeta.wardName,
+            wardNo: selectedWardMeta.wardNo,
+          }
+        : {},
+    [selectedWardMeta],
+  )
 
-  // Calculate SVG line coordinates for the Visit Trend chart
+  const statsQuery = useQuery(fieldExecutiveReportStatsQueryOptions(reportFilters))
+  const visitsTrendQuery = useQuery(
+    fieldExecutiveVisitsTrendQueryOptions(reportFilters),
+  )
+  const wardProgressQuery = useQuery(
+    fieldExecutiveWardProgressQueryOptions(reportFilters),
+  )
+
+  const stats = statsQuery.data
+  const areaProgress = visitsTrendQuery.data ?? []
+  const wardProgress = wardProgressQuery.data ?? []
+  const isStatsAuthError =
+    statsQuery.isError &&
+    statsQuery.error instanceof FieldExecutiveReportError &&
+    statsQuery.error.status === 401
+  const isVisitsTrendAuthError =
+    visitsTrendQuery.isError &&
+    visitsTrendQuery.error instanceof FieldExecutiveReportError &&
+    visitsTrendQuery.error.status === 401
+  const isWardProgressAuthError =
+    wardProgressQuery.isError &&
+    wardProgressQuery.error instanceof FieldExecutiveReportError &&
+    wardProgressQuery.error.status === 401
+
+  // Calculate SVG line coordinates for the Visit Trend chart from /api/field-executives/reports/visits-trend
   const svgWidth = 340
   const svgHeight = 110
   const paddingX = 22
@@ -116,19 +135,39 @@ export default function ReportPage() {
   const innerWidth = svgWidth - paddingX * 2
   const innerHeight = svgHeight - paddingY * 2
 
-  const maxVal = Math.max(...current.trendValues) * 1.15 || 100
-  const points = current.trendValues.map((val, idx) => {
-    const x = paddingX + (idx / (current.trendValues.length - 1)) * innerWidth
-    const y = svgHeight - paddingY - (val / maxVal) * innerHeight
-    return { x, y, val, label: current.trendLabels[idx] }
+  const maxVal = Math.max(...areaProgress.map((item) => item.visitedCount), 1) * 1.15
+  const points = areaProgress.map((item, idx) => {
+    const x =
+      areaProgress.length === 1
+        ? svgWidth / 2
+        : paddingX + (idx / (areaProgress.length - 1)) * innerWidth
+    const y = svgHeight - paddingY - (item.visitedCount / maxVal) * innerHeight
+    return {
+      x,
+      y,
+      val: item.visitedCount,
+      label: item.name,
+      shortLabel: item.name.split(',')[0].trim() || item.name,
+    }
   })
 
-  // Polyline points string
+  const safeActivePoint =
+    points.length === 0
+      ? null
+      : activePoint !== null && activePoint < points.length
+        ? activePoint
+        : 0
+
   const linePointsStr = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-  // Area path closing at bottom
-  const areaPathD = `M ${points[0].x.toFixed(1)},${points[0].y.toFixed(1)} ` +
-    points.slice(1).map((p) => `L ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ') +
-    ` L ${points[points.length - 1].x.toFixed(1)},${svgHeight - 4} L ${points[0].x.toFixed(1)},${svgHeight - 4} Z`
+  const areaPathD =
+    points.length > 0
+      ? `M ${points[0].x.toFixed(1)},${points[0].y.toFixed(1)} ` +
+        points
+          .slice(1)
+          .map((p) => `L ${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+          .join(' ') +
+        ` L ${points[points.length - 1].x.toFixed(1)},${svgHeight - 4} L ${points[0].x.toFixed(1)},${svgHeight - 4} Z`
+      : ''
 
   return (
     <main className="min-h-screen bg-[#f8f7f5] pb-28 text-[#182230] md:pb-16">
@@ -153,9 +192,9 @@ export default function ReportPage() {
               value={selectedWard}
               options={[
                 { value: 'all', label: t('All Wards'), dotClass: 'bg-[#ea580c]' },
-                ...wards.map((ward) => ({
-                  value: ward,
-                  label: t(ward),
+                ...wardOptions.map((ward) => ({
+                  value: ward.value,
+                  label: ward.label,
                   dotClass: 'bg-[#ea580c]',
                 })),
               ]}
@@ -231,7 +270,7 @@ export default function ReportPage() {
                 </svg>
               </div>
               <p className="text-lg font-black tracking-tight text-[#101828] sm:text-xl">
-                {wardVoters.length}
+                {stats ? stats.totalVoters : '—'}
               </p>
               <p className="mt-0.5 text-[11px] font-semibold text-[#667085]">{t('Total Voters')}</p>
             </div>
@@ -246,7 +285,7 @@ export default function ReportPage() {
                 </div>
               </div>
               <p className="text-lg font-black tracking-tight text-[#101828] sm:text-xl">
-                {current.visited}
+                {stats ? stats.visitedVoters : '—'}
               </p>
               <p className="mt-0.5 text-[11px] font-semibold text-[#667085]">{t('Visited')}</p>
             </div>
@@ -261,97 +300,131 @@ export default function ReportPage() {
                 </div>
               </div>
               <p className="text-lg font-black tracking-tight text-[#101828] sm:text-xl">
-                {current.pending}
+                {stats ? stats.pendingVoters : '—'}
               </p>
               <p className="mt-0.5 text-[11px] font-semibold text-[#667085]">{t('Pending')}</p>
             </div>
           </section>
-          <p className="-mt-2 text-[10px] text-[#8a837c]">
-            {t('Visit figures are demo data and are not filtered by ward.')}
-          </p>
+          {statsQuery.isPending && (
+            <p role="status" className="-mt-2 text-[11px] text-[#8a837c]">
+              {t('Loading report statistics...')}
+            </p>
+          )}
+          {statsQuery.isError && (
+            <div role="alert" className="-mt-1 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <span>{statsQuery.error.message}</span>
+              {isStatsAuthError ? (
+                <Link href="/login" className="shrink-0 font-bold text-[#d95424] hover:underline">
+                  {t('Login')}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void statsQuery.refetch()}
+                  className="shrink-0 font-bold text-[#d95424] hover:underline"
+                >
+                  {t('Retry')}
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Visit Trend Line & Area Chart Card */}
           <section className="rounded-2xl border border-[#ebe5de] bg-white p-4 shadow-xs" aria-label={t('Visit Trend Graph')}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold tracking-tight text-[#101828]">{t('Visit Trend')}</h2>
-              {activePoint !== null && (
-                <span className="text-xs font-bold text-[#ea580c]">
-                  {t(points[activePoint]?.label ?? '')}: {points[activePoint]?.val} {t('visits')}
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="shrink-0 text-sm font-bold tracking-tight text-[#101828]">{t('Visit Trend')}</h2>
+              {safeActivePoint !== null && points[safeActivePoint] && (
+                <span className="truncate text-xs font-bold text-[#ea580c]">
+                  {points[safeActivePoint].label}: {points[safeActivePoint].val} {t('visits')}
                 </span>
               )}
             </div>
 
             {/* SVG Area & Line Chart */}
             <div className="relative mt-2 overflow-hidden rounded-xl border border-[#f0ece7] bg-[#faf8f5]/60 p-2">
-              <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="w-full h-auto select-none overflow-visible">
-                <defs>
-                  {/* Subtle orange gradient fill under curve */}
-                  <linearGradient id="trendOrangeGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#ea580c" stopOpacity="0.25" />
-                    <stop offset="85%" stopColor="#ea580c" stopOpacity="0.03" />
-                    <stop offset="100%" stopColor="#ea580c" stopOpacity="0.0" />
-                  </linearGradient>
-                </defs>
+              {visitsTrendQuery.isPending ? (
+                <div className="h-[110px] w-full animate-pulse rounded-lg bg-[#f2eeea]" role="status" aria-label={t('Loading visit trend')} />
+              ) : points.length === 0 ? (
+                <p className="py-8 text-center text-xs text-[#8a837c]">
+                  {t('No visit trend data available.')}
+                </p>
+              ) : (
+                <>
+                  <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="w-full h-auto select-none overflow-visible">
+                    <defs>
+                      {/* Subtle orange gradient fill under curve */}
+                      <linearGradient id="trendOrangeGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#ea580c" stopOpacity="0.25" />
+                        <stop offset="85%" stopColor="#ea580c" stopOpacity="0.03" />
+                        <stop offset="100%" stopColor="#ea580c" stopOpacity="0.0" />
+                      </linearGradient>
+                    </defs>
 
-                {/* Horizontal subtle grid lines */}
-                <line x1={paddingX} y1={25} x2={svgWidth - paddingX} y2={25} stroke="#ece7e1" strokeWidth="1" strokeDasharray="3 3" />
-                <line x1={paddingX} y1={55} x2={svgWidth - paddingX} y2={55} stroke="#ece7e1" strokeWidth="1" strokeDasharray="3 3" />
-                <line x1={paddingX} y1={85} x2={svgWidth - paddingX} y2={85} stroke="#ece7e1" strokeWidth="1" strokeDasharray="3 3" />
+                    {/* Horizontal subtle grid lines */}
+                    <line x1={paddingX} y1={25} x2={svgWidth - paddingX} y2={25} stroke="#ece7e1" strokeWidth="1" strokeDasharray="3 3" />
+                    <line x1={paddingX} y1={55} x2={svgWidth - paddingX} y2={55} stroke="#ece7e1" strokeWidth="1" strokeDasharray="3 3" />
+                    <line x1={paddingX} y1={85} x2={svgWidth - paddingX} y2={85} stroke="#ece7e1" strokeWidth="1" strokeDasharray="3 3" />
 
-                {/* Filled Gradient Area under line */}
-                <path d={areaPathD} fill="url(#trendOrangeGrad)" />
+                    {/* Filled Gradient Area under line */}
+                    {points.length > 1 && <path d={areaPathD} fill="url(#trendOrangeGrad)" />}
 
-                {/* Continuous Orange Line */}
-                <polyline
-                  points={linePointsStr}
-                  fill="none"
-                  stroke="#ea580c"
-                  strokeWidth="2.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-
-                {/* Clickable/Interactive Orange Circular Data Points */}
-                {points.map((pt, idx) => {
-                  const isSelected = activePoint === idx
-                  return (
-                    <g key={pt.label} className="cursor-pointer" onClick={() => setActivePoint(idx)}>
-                      {/* Invisible larger hit target */}
-                      <circle cx={pt.x} cy={pt.y} r="14" fill="transparent" />
-
-                      {/* Highlight pulse halo when active */}
-                      {isSelected && (
-                        <circle cx={pt.x} cy={pt.y} r="8" fill="#ea580c" fillOpacity="0.25" className="animate-pulse" />
-                      )}
-
-                      {/* Visible orange dot with white ring */}
-                      <circle
-                        cx={pt.x}
-                        cy={pt.y}
-                        r={isSelected ? 5.5 : 4.5}
-                        fill="#ea580c"
-                        stroke="#ffffff"
-                        strokeWidth="2"
-                        className="transition-all"
+                    {/* Continuous Orange Line */}
+                    {points.length > 1 && (
+                      <polyline
+                        points={linePointsStr}
+                        fill="none"
+                        stroke="#ea580c"
+                        strokeWidth="2.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
                       />
-                    </g>
-                  )
-                })}
-              </svg>
+                    )}
 
-              {/* X-axis Labels matching reference image */}
-              <div className="flex justify-between px-2 pt-1.5 text-[11px] font-semibold text-[#667085]">
-                {current.trendLabels.map((lbl, idx) => (
-                  <button
-                    key={lbl}
-                    type="button"
-                    onClick={() => setActivePoint(idx)}
-                    className={`transition ${activePoint === idx ? 'font-bold text-[#ea580c]' : 'hover:text-[#101828]'}`}
-                  >
-                    {t(lbl)}
-                  </button>
-                ))}
-              </div>
+                    {/* Clickable/Interactive Orange Circular Data Points */}
+                    {points.map((pt, idx) => {
+                      const isSelected = safeActivePoint === idx
+
+                      return (
+                        <g key={`${pt.label}-${idx}`} className="cursor-pointer" onClick={() => setActivePoint(idx)}>
+                          {/* Invisible larger hit target */}
+                          <circle cx={pt.x} cy={pt.y} r="14" fill="transparent" />
+
+                          {/* Highlight pulse halo when active */}
+                          {isSelected && (
+                            <circle cx={pt.x} cy={pt.y} r="8" fill="#ea580c" fillOpacity="0.25" className="animate-pulse" />
+                          )}
+
+                          {/* Visible orange dot with white ring */}
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={isSelected ? 5.5 : 4.5}
+                            fill="#ea580c"
+                            stroke="#ffffff"
+                            strokeWidth="2"
+                            className="transition-all"
+                          />
+                        </g>
+                      )
+                    })}
+                  </svg>
+
+                  {/* X-axis Labels */}
+                  <div className="flex justify-between gap-1 px-2 pt-1.5 text-[10px] font-semibold text-[#667085]">
+                    {points.map((pt, idx) => (
+                      <button
+                        key={`${pt.label}-${idx}`}
+                        type="button"
+                        onClick={() => setActivePoint(idx)}
+                        title={pt.label}
+                        className={`min-w-0 truncate transition ${safeActivePoint === idx ? 'font-bold text-[#ea580c]' : 'hover:text-[#101828]'}`}
+                      >
+                        {pt.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </section>
 
@@ -359,62 +432,149 @@ export default function ReportPage() {
           <section className="rounded-2xl border border-[#ebe5de] bg-white p-4 shadow-xs" aria-label={t('Area Wise Progress')}>
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold tracking-tight text-[#101828]">{t('Area Wise Progress')}</h2>
-              <span className="text-[11px] font-semibold text-[#ea580c]">{t('5 Areas')}</span>
-            </div>
-
-            <div className="mt-3.5 space-y-4">
-              {AREA_PROGRESS.map((area) => (
-                <div key={area.name}>
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-[#101828]">{t(area.name)}</span>
-                    <span className="text-[#101828]">{area.percentage}%</span>
-                  </div>
-                  {/* Orange Progress Bar */}
-                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#f2eeea]">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#f27b32] to-[#ea580c] transition-all duration-500"
-                      style={{ width: `${area.percentage}%` }}
-                    />
-                  </div>
-                  <div className="mt-1 flex justify-between text-[10px] text-[#8a837c]">
-                    <span>{area.visitedCount} {t('electors visited')}</span>
-                    <span>{t('Target:')} {area.totalCount}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Additional Graph: Voter Sentiment Distribution */}
-          <section className="rounded-2xl border border-[#ebe5de] bg-white p-4 shadow-xs" aria-label={t('Voter Sentiment Graph')}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold tracking-tight text-[#101828]">{t('Voter Sentiment Breakdown')}</h2>
-              <span className="text-[11px] font-bold text-emerald-600">
-                {Math.round(sentimentPercentages.green)}% {t('Favorable')}
+              <span className="text-[11px] font-semibold text-[#ea580c]">
+                {areaProgress.length} {areaProgress.length === 1 ? t('Area') : t('Areas')}
               </span>
             </div>
 
-            {/* Segmented Bar Graph */}
-            <div className="mt-3 flex h-3.5 w-full overflow-hidden rounded-full bg-[#f0ece7] p-0.5">
-              <div style={{ width: `${sentimentPercentages.green}%` }} className="h-full rounded-l-full bg-emerald-500" title={t('Loyal')} />
-              <div style={{ width: `${sentimentPercentages.yellow}%` }} className="h-full bg-amber-400" title={t('Neutral')} />
-              <div style={{ width: `${sentimentPercentages.red}%` }} className="h-full rounded-r-full bg-rose-500" title={t('Opposition')} />
+            <div className="mt-3.5 space-y-4">
+              {visitsTrendQuery.isPending ? (
+                <div className="space-y-3" role="status" aria-label={t('Loading area progress')}>
+                  {[0, 1, 2].map((item) => (
+                    <div key={item} className="space-y-1.5">
+                      <div className="flex justify-between">
+                        <div className="h-3 w-36 animate-pulse rounded bg-[#f2eeea]" />
+                        <div className="h-3 w-8 animate-pulse rounded bg-[#f2eeea]" />
+                      </div>
+                      <div className="h-2 w-full animate-pulse rounded-full bg-[#f2eeea]" />
+                    </div>
+                  ))}
+                </div>
+              ) : visitsTrendQuery.isError ? (
+                <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  <span>{visitsTrendQuery.error.message}</span>
+                  {isVisitsTrendAuthError ? (
+                    <Link href="/login" className="shrink-0 font-bold text-[#d95424] hover:underline">
+                      {t('Login')}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void visitsTrendQuery.refetch()}
+                      className="shrink-0 font-bold text-[#d95424] hover:underline"
+                    >
+                      {t('Retry')}
+                    </button>
+                  )}
+                </div>
+              ) : areaProgress.length === 0 ? (
+                <p className="text-xs text-[#8a837c]">
+                  {t('No area progress available.')}
+                </p>
+              ) : (
+                areaProgress.map((area, index) => {
+                  const clampedPercentage = Math.max(0, Math.min(100, area.percentage))
+
+                  return (
+                    <div key={`${area.name}-${index}`}>
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span className="text-[#101828]">{area.name}</span>
+                        <span className="text-[#101828]">{area.percentage}%</span>
+                      </div>
+                      {/* Orange Progress Bar */}
+                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#f2eeea]">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#f27b32] to-[#ea580c] transition-all duration-500"
+                          style={{ width: `${clampedPercentage}%` }}
+                        />
+                      </div>
+                      <div className="mt-1 flex justify-between text-[10px] text-[#8a837c]">
+                        <span>
+                          {area.visitedCount} {t('electors visited')}
+                        </span>
+                        <span>
+                          {t('Target:')} {area.totalCount}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </section>
+
+          {/* Ward Wise Progress Section */}
+          <section className="rounded-2xl border border-[#ebe5de] bg-white p-4 shadow-xs" aria-label={t('Ward Wise Progress')}>
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold tracking-tight text-[#101828]">{t('Ward Wise Progress')}</h2>
+              <span className="text-[11px] font-semibold text-[#ea580c]">
+                {wardProgress.length} {wardProgress.length === 1 ? t('Ward') : t('Wards')}
+              </span>
             </div>
 
-            {/* Sentiment Legend */}
-            <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
-              <div className="rounded-xl bg-[#e8f8ee] p-2">
-                <p className="text-[10px] font-semibold text-emerald-800">{t('Loyal')}</p>
-                <p className="text-sm font-black text-emerald-700">{Math.round(sentimentPercentages.green)}%</p>
-              </div>
-              <div className="rounded-xl bg-[#fef9ec] p-2">
-                <p className="text-[10px] font-semibold text-amber-800">{t('Neutral')}</p>
-                <p className="text-sm font-black text-amber-700">{Math.round(sentimentPercentages.yellow)}%</p>
-              </div>
-              <div className="rounded-xl bg-[#fef2f2] p-2">
-                <p className="text-[10px] font-semibold text-rose-800">{t('Opposition')}</p>
-                <p className="text-sm font-black text-rose-700">{Math.round(sentimentPercentages.red)}%</p>
-              </div>
+            <div className="mt-3.5 space-y-4">
+              {wardProgressQuery.isPending ? (
+                <div className="space-y-3" role="status" aria-label={t('Loading ward progress')}>
+                  {[0, 1].map((item) => (
+                    <div key={item} className="space-y-1.5">
+                      <div className="flex justify-between">
+                        <div className="h-3 w-36 animate-pulse rounded bg-[#f2eeea]" />
+                        <div className="h-3 w-8 animate-pulse rounded bg-[#f2eeea]" />
+                      </div>
+                      <div className="h-2 w-full animate-pulse rounded-full bg-[#f2eeea]" />
+                    </div>
+                  ))}
+                </div>
+              ) : wardProgressQuery.isError ? (
+                <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  <span>{wardProgressQuery.error.message}</span>
+                  {isWardProgressAuthError ? (
+                    <Link href="/login" className="shrink-0 font-bold text-[#d95424] hover:underline">
+                      {t('Login')}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void wardProgressQuery.refetch()}
+                      className="shrink-0 font-bold text-[#d95424] hover:underline"
+                    >
+                      {t('Retry')}
+                    </button>
+                  )}
+                </div>
+              ) : wardProgress.length === 0 ? (
+                <p className="text-xs text-[#8a837c]">
+                  {t('No ward progress available.')}
+                </p>
+              ) : (
+                wardProgress.map((ward) => {
+                  const clampedPercentage = Math.max(0, Math.min(100, ward.percentage))
+
+                  return (
+                    <div key={String(ward.wardId)}>
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span className="text-[#101828]">{ward.wardName}</span>
+                        <span className="text-[#101828]">{ward.percentage}%</span>
+                      </div>
+                      {/* Orange Progress Bar */}
+                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#f2eeea]">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#f27b32] to-[#ea580c] transition-all duration-500"
+                          style={{ width: `${clampedPercentage}%` }}
+                        />
+                      </div>
+                      <div className="mt-1 flex justify-between text-[10px] text-[#8a837c]">
+                        <span>
+                          {ward.visitedVoters} {t('visited')} · {ward.pendingVoters} {t('pending')}
+                        </span>
+                        <span>
+                          {t('Total:')} {ward.totalVoters}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })
+              )}
             </div>
           </section>
         </div>

@@ -1,6 +1,7 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { LanguageProvider } from '@/components/LanguageProvider'
+import { QueryProvider } from '@/components/QueryProvider'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -42,10 +43,12 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="antialiased">
-        <LanguageProvider>
-          {children}
-          {process.env.NODE_ENV === 'production' && <Analytics />}
-        </LanguageProvider>
+        <QueryProvider>
+          <LanguageProvider>
+            {children}
+            {process.env.NODE_ENV === 'production' && <Analytics />}
+          </LanguageProvider>
+        </QueryProvider>
       </body>
     </html>
   )

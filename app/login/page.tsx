@@ -1,28 +1,92 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useMutation } from '@tanstack/react-query'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
+import { fieldExecutiveTokenStorageKey } from '@/lib/field-executive-party'
+
+interface FieldExecutiveSignin {
+  identifier: string
+  email?: string
+  phone?: string
+  password: string
+}
+
+function getApiErrorMessage(payload: unknown): string | null {
+  if (typeof payload === 'object' && payload !== null) {
+    if ('message' in payload && typeof payload.message === 'string' && payload.message.trim()) {
+      return payload.message
+    }
+  }
+
+  return null
+}
+
+async function signInFieldExecutive(credentials: FieldExecutiveSignin): Promise<void> {
+  const response = await fetch('/api/auth/field-executives/signin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(credentials),
+  })
+  const responseText = await response.text()
+  const responseBody = responseText
+    ? response.headers.get('content-type')?.includes('json')
+      ? JSON.parse(responseText)
+      : responseText
+    : null
+
+  if (!response.ok) {
+    throw new Error(
+      getApiErrorMessage(responseBody) ??
+        (typeof responseBody === 'string' && responseBody
+          ? responseBody
+          : `Sign-in failed with status ${response.status}.`),
+    )
+  }
+
+  if (
+    typeof responseBody !== 'object' ||
+    responseBody === null ||
+    !('token' in responseBody) ||
+    typeof responseBody.token !== 'string' ||
+    !responseBody.token
+  ) {
+    throw new Error('The sign-in service returned no authentication token.')
+  }
+
+  window.sessionStorage.setItem(fieldExecutiveTokenStorageKey, responseBody.token)
+}
 
 export default function LoginPage() {
   const router = useRouter()
   const [showPassword, setShowPassword] = useState(false)
   const [notice, setNotice] = useState('')
   const { t } = useLanguage()
+  const signinMutation = useMutation({ mutationFn: signInFieldExecutive })
+
+  useEffect(() => {
+    if (!signinMutation.isSuccess) return
+
+    const redirectTimeout = window.setTimeout(() => router.replace('/'), 700)
+    return () => window.clearTimeout(redirectTimeout)
+  }, [router, signinMutation.isSuccess])
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
-    const username = String(formData.get('username') ?? '').trim()
+    const identifier = String(formData.get('identifier') ?? '').trim()
     const password = String(formData.get('password') ?? '')
+    const isEmail = identifier.includes('@')
 
-    if (username === 'abc' && password === '12345') {
-      router.replace('/')
-      return
-    }
-
-    setNotice('Invalid username or password.')
+    setNotice('')
+    signinMutation.mutate({
+      identifier,
+      ...(isEmail ? { email: identifier } : { phone: identifier }),
+      password,
+    })
   }
 
   return (
@@ -95,8 +159,8 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="mt-[clamp(4px,1dvh,8px)] w-full">
-          <label htmlFor="username" className="sr-only">
-            {t('Username or email address')}
+          <label htmlFor="identifier" className="sr-only">
+            {t('Phone Number / Email Address')}
           </label>
           <div className="relative">
             <UserRound
@@ -105,13 +169,16 @@ export default function LoginPage() {
               className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7280]"
             />
             <input
-              id="username"
-              name="username"
+              id="identifier"
+              name="identifier"
               type="text"
               autoComplete="username"
               required
-              placeholder={t('Username / Email Address')}
-              onChange={() => setNotice('')}
+              placeholder={t('Phone Number / Email Address')}
+              onChange={() => {
+                setNotice('')
+                signinMutation.reset()
+              }}
               className="h-[clamp(32px,5.3dvh,44px)] w-full rounded-full border border-transparent bg-[#f0eff3] pl-10 pr-4 text-[12px] text-[#333] outline-none transition placeholder:text-[#656570] focus:border-[#ff7900] focus:ring-2 focus:ring-[#ff7900]/20"
             />
           </div>
@@ -132,7 +199,10 @@ export default function LoginPage() {
               autoComplete="current-password"
               required
               placeholder={t('Password')}
-              onChange={() => setNotice('')}
+              onChange={() => {
+                setNotice('')
+                signinMutation.reset()
+              }}
               className="h-[clamp(32px,5.3dvh,44px)] w-full rounded-full border border-transparent bg-[#f0eff3] pl-10 pr-11 text-[12px] text-[#333] outline-none transition placeholder:text-[#656570] focus:border-[#ff7900] focus:ring-2 focus:ring-[#ff7900]/20"
             />
             <button
@@ -157,7 +227,10 @@ export default function LoginPage() {
             </label>
             <button
               type="button"
-              onClick={() => setNotice('Password reset is not available in this frontend-only demo.')}
+              onClick={() => {
+                signinMutation.reset()
+                setNotice('Password reset is not available in this frontend-only demo.')
+              }}
               className="font-semibold text-[#f4511e] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900]"
             >
               {t('Forgot Password?')}
@@ -166,11 +239,30 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            className="mt-[clamp(12px,3.2dvh,26px)] flex h-[clamp(30px,5.5dvh,44px)] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff7900] to-[#f45b00] text-[13px] font-bold text-white shadow-[0_4px_10px_rgba(244,91,0,0.22)] transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900] active:scale-[0.99]"
+            disabled={signinMutation.isPending}
+            className="mt-[clamp(12px,3.2dvh,26px)] flex h-[clamp(30px,5.5dvh,44px)] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff7900] to-[#f45b00] text-[13px] font-bold text-white shadow-[0_4px_10px_rgba(244,91,0,0.22)] transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {t('Login')}
-            <ArrowRight size={15} aria-hidden="true" />
+            {signinMutation.isPending ? t('Logging in...') : t('Login')}
+            {!signinMutation.isPending && <ArrowRight size={15} aria-hidden="true" />}
           </button>
+
+          {signinMutation.isSuccess && (
+            <p
+              role="status"
+              className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs text-emerald-800"
+            >
+              {t('Login successful. Redirecting...')}
+            </p>
+          )}
+
+          {signinMutation.isError && (
+            <p
+              role="alert"
+              className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-center text-xs text-rose-800"
+            >
+              {signinMutation.error.message}
+            </p>
+          )}
 
           {notice && (
             <p
@@ -182,6 +274,15 @@ export default function LoginPage() {
             </p>
           )}
         </form>
+        <p className="mt-4 text-center text-[11px] text-[#6b7280]">
+          {t('Need a Field Executive account?')}{' '}
+          <Link
+            href="/signup"
+            className="font-semibold text-[#f4511e] hover:underline"
+          >
+            {t('Sign up')}
+          </Link>
+        </p>
       </section>
 
       <div

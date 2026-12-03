@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
   ShieldCheck,
@@ -11,202 +12,482 @@ import {
   User,
   Users,
   Phone,
-  Mail,
   Printer,
   Home,
   Vote,
-  Sparkles,
   Building,
   UserRound,
   Star,
-  Palette,
-  X,
-  Check,
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  ChevronRight,
   ChevronUp,
+  Palette,
+  Check,
+  X,
 } from 'lucide-react'
-import { getVoterById } from '@/lib/voters-data'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
 import { VoterRecordStatusSelect } from '@/components/VoterRecordStatusSelect'
+import {
+  fieldExecutiveVoterDetailQueryOptions,
+  FieldExecutiveVotersError,
+  updateVoterCondition,
+  updateVoterStatus,
+  updateVoterVip,
+  type ExecutiveVoter,
+  type ExecutiveVoterDetail,
+} from '@/lib/field-executive-voters'
+import {
+  isVoterRecordStatus,
+  type VoterRecordStatus,
+} from '@/lib/voter-record-status'
 import {
   additionalStatusColors,
   primaryStatusColors,
   statusColors,
 } from '@/lib/voter-status'
-import {
-  isVoterRecordStatus,
-  voterRecordStatusOptions,
-  type VoterRecordStatus,
-} from '@/lib/voter-record-status'
+
+function displayValue(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  const str = String(value).trim()
+  return str === '' ? '—' : str
+}
+
+function getInitials(name: string | null | undefined): string {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'V'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase()
+}
+
+function getAvatarTone(colorCode: string | null | undefined): string {
+  switch (colorCode?.toLowerCase()) {
+    case 'green':
+      return 'mint'
+    case 'blue':
+      return 'blue'
+    case 'yellow':
+      return 'yellow'
+    case 'red':
+    case 'pink':
+      return 'rose'
+    case 'violet':
+      return 'lavender'
+    default:
+      return 'peach'
+  }
+}
+
+function getColorInfo(colorCode: string | null | undefined) {
+  if (!colorCode) return null
+  const normalized =
+    colorCode.toLowerCase() === 'chocolate' ? 'chocolaty' : colorCode.toLowerCase()
+  return statusColors.find((item) => item.id === normalized) ?? null
+}
+
+function formatDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return value
+  return parsed.toLocaleDateString()
+}
 
 export default function VoterDetailsPage() {
   const params = useParams()
+  const router = useRouter()
   const { t } = useLanguage()
-  const rawId = typeof params?.id === 'string' ? params.id : Array.isArray(params?.id) ? params.id[0] : ''
-  const voter = getVoterById(rawId)
+  const rawId =
+    typeof params?.id === 'string'
+      ? params.id
+      : Array.isArray(params?.id)
+        ? params.id[0]
+        : ''
+
   const [activeTab, setActiveTab] = useState<'person' | 'family'>('person')
   const [recordStatus, setRecordStatus] = useState<VoterRecordStatus>('active')
-  const [familyRecordStatuses, setFamilyRecordStatuses] = useState<
-    Record<string, VoterRecordStatus>
-  >({})
-
-  // Status & Star Mark state
-  const [selectedStatus, setSelectedStatus] = useState<string>(
-    voter?.campaignStatus ?? 'green',
-  )
+  const [conditionFeedbackError, setConditionFeedbackError] = useState<string | null>(null)
+  const [selectedStatus, setSelectedStatus] = useState<string>('green')
   const [selectedAdditionalStatus, setSelectedAdditionalStatus] = useState<string | null>(null)
   const [isStarred, setIsStarred] = useState<boolean>(false)
   const [statusDialogOpen, setStatusDialogOpen] = useState<boolean>(false)
+  const [statusFeedbackError, setStatusFeedbackError] = useState<string | null>(null)
 
-  // Load persisted status & star mark from localStorage if available
-  useEffect(() => {
-    if (typeof window !== 'undefined' && voter?.id) {
-      const savedStatus = localStorage.getItem(`voter_status_${voter.id}`)
-      const savedAdditionalStatus = localStorage.getItem(`voter_additional_status_${voter.id}`)
-      const savedRecordStatus = localStorage.getItem(`voter_record_status_${voter.id}`)
-      const savedPrimaryStatus = primaryStatusColors.find((item) => item.id === savedStatus)
-      const legacyAdditionalStatus = additionalStatusColors.find((item) => item.id === savedStatus)
+  const queryClient = useQueryClient()
+  const voterQuery = useQuery(fieldExecutiveVoterDetailQueryOptions(rawId))
+  const voter = voterQuery.data
 
-      setSelectedStatus(savedPrimaryStatus?.id ?? voter.campaignStatus ?? 'green')
-      if (isVoterRecordStatus(savedRecordStatus)) {
-        setRecordStatus(savedRecordStatus)
-      }
-      const savedFamilyRecordStatuses: Record<string, VoterRecordStatus> = {}
-      for (const member of voter.family) {
-        const savedFamilyRecordStatus = localStorage.getItem(
-          `voter_record_status_${member.id}`,
-        )
-        if (isVoterRecordStatus(savedFamilyRecordStatus)) {
-          savedFamilyRecordStatuses[member.id] = savedFamilyRecordStatus
+  const syncVoterDetailCache = (updated: ExecutiveVoterDetail) => {
+    queryClient.setQueryData(
+      ['field-executive-voter-detail', rawId.trim()],
+      updated,
+    )
+    void queryClient.invalidateQueries({ queryKey: ['field-executive-voters'] })
+    void queryClient.invalidateQueries({ queryKey: ['field-executive-voter-detail'] })
+    void queryClient.invalidateQueries({ queryKey: ['field-executive-report-stats'] })
+    void queryClient.invalidateQueries({ queryKey: ['field-executive-visits-trend'] })
+    void queryClient.invalidateQueries({ queryKey: ['field-executive-ward-progress'] })
+    void queryClient.invalidateQueries({ queryKey: ['field-executive-voter-counts'] })
+  }
+
+  const statusMutation = useMutation({
+    mutationFn: (variables: {
+      colorId: string
+      primaryStatusColorId: string
+      isAdditional: boolean
+      previousPrimary: string
+      previousAdditional: string | null
+    }) =>
+      updateVoterStatus(
+        voter?.id ?? rawId,
+        variables.colorId,
+        variables.primaryStatusColorId,
+      ),
+    onSuccess: (updated, variables) => {
+      setStatusFeedbackError(null)
+      if (typeof window !== 'undefined' && voter?.id) {
+        if (variables.isAdditional) {
+          window.localStorage.setItem(
+            `voter_additional_status_${voter.id}`,
+            variables.colorId,
+          )
+          window.localStorage.setItem(
+            `voter_status_${voter.id}`,
+            variables.previousPrimary,
+          )
+        } else {
+          window.localStorage.setItem(`voter_status_${voter.id}`, variables.colorId)
         }
       }
-      setFamilyRecordStatuses(savedFamilyRecordStatuses)
-      setSelectedAdditionalStatus(
-        additionalStatusColors.find((item) => item.id === savedAdditionalStatus)?.id ??
-          legacyAdditionalStatus?.id ??
-          null,
+      syncVoterDetailCache(updated)
+    },
+    onError: (error, variables) => {
+      setSelectedStatus(variables.previousPrimary)
+      setSelectedAdditionalStatus(variables.previousAdditional)
+      setStatusFeedbackError(
+        error instanceof Error ? error.message : 'Failed to update voter status.',
       )
+    },
+  })
 
-      const savedStarred = localStorage.getItem(`voter_starred_${voter.id}`)
-      if (savedStarred !== null) {
-        setIsStarred(savedStarred === 'true')
+  const vipMutation = useMutation({
+    mutationFn: (variables: { nextVip: boolean; previousVip: boolean }) =>
+      updateVoterVip(voter?.id ?? rawId, variables.nextVip),
+    onSuccess: (updated) => {
+      const confirmedVip = Boolean(updated.isVip)
+      setStatusFeedbackError(null)
+      setIsStarred(confirmedVip)
+      if (typeof window !== 'undefined' && updated.id) {
+        window.localStorage.setItem(
+          `voter_starred_${updated.id}`,
+          String(confirmedVip),
+        )
       }
+      syncVoterDetailCache(updated)
+    },
+    onError: (error, variables) => {
+      setIsStarred(variables.previousVip)
+      setStatusFeedbackError(
+        error instanceof Error ? error.message : 'Failed to update VIP status.',
+      )
+    },
+  })
+
+  const conditionMutation = useMutation({
+    mutationFn: (variables: {
+      nextCondition: VoterRecordStatus
+      previousCondition: VoterRecordStatus
+    }) => updateVoterCondition(voter?.id ?? rawId, variables.nextCondition),
+    onSuccess: (updated, variables) => {
+      const normalized = updated.voterCondition?.trim().toLowerCase()
+      const confirmedCondition: VoterRecordStatus =
+        normalized === 'shifted' || normalized === 'dead'
+          ? normalized
+          : normalized === 'active' || normalized === 'none' || !normalized
+            ? variables.nextCondition
+            : 'active'
+      setConditionFeedbackError(null)
+      setRecordStatus(confirmedCondition)
+      if (typeof window !== 'undefined' && updated.id) {
+        window.localStorage.setItem(
+          `voter_record_status_${updated.id}`,
+          confirmedCondition,
+        )
+      }
+      syncVoterDetailCache(updated)
+    },
+    onError: (error, variables) => {
+      setRecordStatus(variables.previousCondition)
+      setConditionFeedbackError(
+        error instanceof Error ? error.message : 'Failed to update voter condition.',
+      )
+    },
+  })
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !voter?.id) return
+
+    const voterKey = String(voter.id)
+    const apiColor =
+      voter.colorCode?.toLowerCase() === 'chocolate'
+        ? 'chocolaty'
+        : voter.colorCode?.toLowerCase()
+    const apiStatus = voter.status?.trim().toLowerCase()
+    const statusMappedPrimary =
+      apiStatus === 'loyal' || apiStatus === 'green'
+        ? 'green'
+        : apiStatus === 'opponent' ||
+            apiStatus === 'opposition' ||
+            apiStatus === 'opposition voter' ||
+            apiStatus === 'red'
+          ? 'red'
+          : apiStatus === 'doubted' ||
+              apiStatus === 'neutral' ||
+              apiStatus === 'yellow'
+            ? 'yellow'
+            : apiStatus === 'other' || apiStatus === 'white'
+              ? 'white'
+              : undefined
+    const apiPrimaryColor =
+      statusMappedPrimary ?? primaryStatusColors.find((item) => item.id === apiColor)?.id
+    const apiAdditionalColor = additionalStatusColors.find((item) => item.id === apiColor)?.id
+
+    const savedStatus = window.localStorage.getItem(`voter_status_${voterKey}`)
+    const savedAdditionalStatus = window.localStorage.getItem(
+      `voter_additional_status_${voterKey}`,
+    )
+    const savedPrimaryStatus = primaryStatusColors.find((item) => item.id === savedStatus)
+    const legacyAdditionalStatus = additionalStatusColors.find((item) => item.id === savedStatus)
+
+    setSelectedStatus(apiPrimaryColor ?? savedPrimaryStatus?.id ?? 'green')
+    setSelectedAdditionalStatus(
+      apiAdditionalColor ??
+        additionalStatusColors.find((item) => item.id === savedAdditionalStatus)?.id ??
+        legacyAdditionalStatus?.id ??
+        null,
+    )
+
+    if (voter.isVip !== null && voter.isVip !== undefined) {
+      setIsStarred(Boolean(voter.isVip))
+    } else {
+      const savedStarred = window.localStorage.getItem(`voter_starred_${voterKey}`)
+      setIsStarred(savedStarred === 'true')
     }
-  }, [voter?.campaignStatus, voter?.family, voter?.id])
+
+    const apiCondition = voter.voterCondition?.trim().toLowerCase()
+    if (apiCondition === 'shifted' || apiCondition === 'dead') {
+      setRecordStatus(apiCondition)
+    } else if (apiCondition === 'active' || apiCondition === 'none') {
+      setRecordStatus('active')
+    } else {
+      const savedRecordStatus = window.localStorage.getItem(`voter_record_status_${voterKey}`)
+      setRecordStatus(isVoterRecordStatus(savedRecordStatus) ? savedRecordStatus : 'active')
+    }
+  }, [voter?.id, voter?.status, voter?.colorCode, voter?.isVip, voter?.voterCondition])
 
   const handleStatusChange = (statusId: string) => {
+    if (statusMutation.isPending) return
     if (!primaryStatusColors.some((item) => item.id === statusId)) return
 
+    const previousPrimary = selectedStatus
+    const previousAdditional = selectedAdditionalStatus
+    setStatusFeedbackError(null)
     setSelectedStatus(statusId)
-    if (typeof window !== 'undefined' && voter?.id) {
-      localStorage.setItem(`voter_status_${voter.id}`, statusId)
-    }
+    statusMutation.mutate({
+      colorId: statusId,
+      primaryStatusColorId: statusId,
+      isAdditional: false,
+      previousPrimary,
+      previousAdditional,
+    })
   }
 
   const handleAdditionalStatusChange = (statusId: string) => {
+    if (statusMutation.isPending) return
     if (!additionalStatusColors.some((item) => item.id === statusId)) return
 
+    const previousPrimary = selectedStatus
+    const previousAdditional = selectedAdditionalStatus
+    setStatusFeedbackError(null)
     setSelectedAdditionalStatus(statusId)
-    if (typeof window !== 'undefined' && voter?.id) {
-      localStorage.setItem(`voter_additional_status_${voter.id}`, statusId)
-    }
-  }
-
-  const handleRecordStatusChange = (status: VoterRecordStatus) => {
-    if (!voter) return
-
-    setRecordStatus(status)
-    localStorage.setItem(`voter_record_status_${voter.id}`, status)
-  }
-
-  const handleFamilyRecordStatusChange = (
-    memberId: string,
-    status: VoterRecordStatus,
-  ) => {
-    setFamilyRecordStatuses((statuses) => ({ ...statuses, [memberId]: status }))
-    localStorage.setItem(`voter_record_status_${memberId}`, status)
+    statusMutation.mutate({
+      colorId: statusId,
+      primaryStatusColorId: selectedStatus,
+      isAdditional: true,
+      previousPrimary,
+      previousAdditional,
+    })
   }
 
   const handleToggleStarred = () => {
-    const next = !isStarred
-    setIsStarred(next)
-    if (typeof window !== 'undefined' && voter?.id) {
-      localStorage.setItem(`voter_starred_${voter.id}`, String(next))
+    if (vipMutation.isPending) return
+    const previousVip = isStarred
+    const nextVip = !isStarred
+    setStatusFeedbackError(null)
+    setIsStarred(nextVip)
+    vipMutation.mutate({ nextVip, previousVip })
+  }
+
+  const handleConditionChange = (nextCondition: VoterRecordStatus) => {
+    if (conditionMutation.isPending) return
+    const previousCondition = recordStatus
+    setConditionFeedbackError(null)
+    setRecordStatus(nextCondition)
+    conditionMutation.mutate({ nextCondition, previousCondition })
+  }
+
+  const handleBack = () => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back()
+    } else {
+      router.push('/search')
     }
   }
 
-  const currentStatus = statusColors.find((c) => c.id === selectedStatus) || statusColors[0]
-  const currentAdditionalStatus = statusColors.find(
-    (item) => item.id === selectedAdditionalStatus,
-  )
-  const currentRecordStatus = voterRecordStatusOptions.find(
-    (item) => item.id === recordStatus,
-  ) ?? voterRecordStatusOptions[0]
-  const recordStatusBadgeClass = {
-    active: 'bg-emerald-500/20 text-emerald-100 ring-emerald-400/40',
-    shifted: 'bg-amber-500/20 text-amber-100 ring-amber-300/40',
-    dead: 'bg-rose-500/20 text-rose-100 ring-rose-300/40',
-  }[recordStatus]
-  const RecordStatusIcon = recordStatus === 'dead' ? X : recordStatus === 'shifted' ? MapPin : ShieldCheck
-
-  if (!voter) {
+  if (voterQuery.isPending) {
     return (
-      <main className="min-h-screen bg-[#f8f7f5] text-[#282521]">
-        <div className="mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center px-4 py-12 text-center sm:px-6">
-          <div className="mb-4 grid size-14 place-items-center rounded-2xl bg-[#fff3e9] text-[#dc6d32] sm:size-16">
-            <UserRound size={28} className="sm:size-8" />
+      <main className="min-h-screen bg-[#f8f7f5] pb-16 text-[#282521]">
+        <header className="bg-gradient-to-br from-[#f27b32] via-[#ef6b2f] to-[#d95424] pb-20 pt-5 text-white sm:pb-28 sm:pt-8">
+          <div className="mx-auto max-w-5xl px-3.5 sm:px-6 lg:px-8">
+            <div className="flex items-center justify-between">
+              <div className="h-9 w-28 animate-pulse rounded-xl bg-white/20" />
+              <div className="h-7 w-24 animate-pulse rounded-full bg-white/20" />
+            </div>
+            <div className="mt-6 flex items-center gap-4">
+              <div className="size-16 shrink-0 animate-pulse rounded-2xl bg-white/25 sm:size-20" />
+              <div className="flex-1 space-y-2.5">
+                <div className="h-7 w-56 animate-pulse rounded-lg bg-white/25" />
+                <div className="h-4 w-40 animate-pulse rounded-md bg-white/20" />
+              </div>
+            </div>
           </div>
-          <h1 className="text-lg font-bold tracking-tight text-[#282521] sm:text-xl">{t('Voter Not Found')}</h1>
-          <p className="mt-2 text-xs text-[#79736d] sm:text-sm">
-            {t('We could not find any registered voter with ID')}{' '}
-            <span className="font-mono font-semibold text-[#282521]">{rawId}</span>.
-          </p>
-          <Link
-            href="/search"
-            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#d95424] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719] active:scale-[0.98] sm:px-5 sm:text-sm"
-          >
-            <ArrowLeft size={16} />
-            <span>{t('Back to Directory')}</span>
-          </Link>
+        </header>
+        <div className="mx-auto -mt-12 max-w-5xl px-3.5 sm:-mt-16 sm:px-6 lg:px-8">
+          <div className="rounded-2xl border border-[#ebe7e1] bg-white p-5 shadow-[0_12px_36px_rgba(54,42,30,0.06)] sm:rounded-3xl sm:p-8">
+            <div className="mb-6 flex gap-4 border-b border-[#f0ede8] pb-3">
+              <div className="h-6 w-24 animate-pulse rounded-md bg-[#f2efeb]" />
+              <div className="h-6 w-28 animate-pulse rounded-md bg-[#f2efeb]" />
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {[0, 1, 2, 3].map((item) => (
+                <div
+                  key={item}
+                  className="h-52 animate-pulse rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-5"
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </main>
     )
   }
 
-  const primaryPrintSlip = {
-    id: voter.id,
-    name: voter.name,
-    age: voter.age,
-    gender: voter.gender,
-    recordStatus,
-    serialNo: voter.serialNo,
-    epicNumber: voter.epicNumber,
-    guardianName: voter.guardianName,
-    relation: null as string | null,
+  if (voterQuery.isError || !voter) {
+    const isAuthError =
+      voterQuery.error instanceof FieldExecutiveVotersError &&
+      voterQuery.error.status === 401
+
+    return (
+      <main className="min-h-screen bg-[#f8f7f5] text-[#282521]">
+        <div className="mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center px-4 py-12 text-center sm:px-6">
+          <div className="mb-4 grid size-14 place-items-center rounded-2xl bg-[#fff3e9] text-[#dc6d32] sm:size-16">
+            {voterQuery.isError ? (
+              <AlertCircle size={28} className="sm:size-8" />
+            ) : (
+              <UserRound size={28} className="sm:size-8" />
+            )}
+          </div>
+          <h1 className="text-lg font-bold tracking-tight text-[#282521] sm:text-xl">
+            {voterQuery.isError
+              ? t('Unable to Load Voter Profile')
+              : t('Voter Not Found')}
+          </h1>
+          <p className="mt-2 text-xs text-[#79736d] sm:text-sm">
+            {voterQuery.isError
+              ? voterQuery.error.message
+              : t('We could not find any registered voter with ID')}{' '}
+            {!voterQuery.isError && (
+              <span className="font-mono font-semibold text-[#282521]">{rawId}</span>
+            )}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={handleBack}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#e5dfd7] bg-white px-4 py-2.5 text-xs font-semibold text-[#3b3631] shadow-sm transition hover:bg-[#faf8f6] sm:text-sm"
+            >
+              <ArrowLeft size={16} />
+              <span>{t('Back')}</span>
+            </button>
+            {isAuthError ? (
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#d95424] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719] sm:text-sm"
+              >
+                <span>{t('Login')}</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void voterQuery.refetch()}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#d95424] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719] sm:text-sm"
+              >
+                <span>{t('Retry')}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </main>
+    )
   }
-  const printSlips =
-    activeTab === 'family'
-      ? [
-          primaryPrintSlip,
-          ...voter.family.map((member) => ({
-            id: member.id,
-            name: member.name,
-            age: member.age,
-            gender: member.gender,
-            recordStatus: familyRecordStatuses[member.id] ?? 'active',
-            serialNo: null,
-            epicNumber: null,
-            guardianName: null,
-            relation: member.relation,
-          })),
-        ]
-      : [primaryPrintSlip]
+
+  const family = voter.family
+  const familyMembers: ExecutiveVoter[] = family?.members ?? []
+  const totalFamilyMembers = family?.memberCount ?? familyMembers.length
+  const currentStatus = statusColors.find((c) => c.id === selectedStatus) || statusColors[0]
+  const currentAdditionalStatus = statusColors.find(
+    (item) => item.id === selectedAdditionalStatus,
+  )
+  const wardDisplay = [
+    voter.wardName,
+    voter.wardNo ? `Ward ${voter.wardNo}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  const familyAddress = [
+    family?.houseNo,
+    family?.addressLine,
+    family?.city,
+    family?.state,
+    family?.pincode,
+  ]
+    .filter(Boolean)
+    .join(', ')
+
+  const printSlips = (() => {
+    if (activeTab !== 'family' || familyMembers.length === 0) return [voter]
+    const seen = new Set<string>([String(voter.id)])
+    return [
+      voter,
+      ...familyMembers.filter((member) => {
+        const key = String(member.id)
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      }),
+    ]
+  })()
 
   return (
     <main className="print-receipt min-h-screen bg-[#f8f7f5] pb-24 text-[#282521] sm:pb-28">
+      {/* Print Slips */}
       {printSlips.map((slip, index) => (
         <div
-          key={slip.id}
-          className={`print-summary hidden ${index === printSlips.length - 1 ? 'print-summary-last' : ''}`}
+          key={String(slip.id)}
+          className={`print-summary hidden ${
+            index === printSlips.length - 1 ? 'print-summary-last' : ''
+          }`}
         >
           <Image
             src="/voter-slip-reference.png"
@@ -220,12 +501,12 @@ export default function VoterDetailsPage() {
             <div className="print-slip-heading">
               <div className="print-slip-title">
                 <h1>{t('Official Voter Information Slip')}</h1>
-                <p>{t('2028 Roll')}</p>
+                <p>{t('Voter Roll')}</p>
               </div>
-              {slip.serialNo && (
+              {slip.serialNumber !== null && slip.serialNumber !== undefined && (
                 <div className="print-slip-serial">
                   <span>{t('Serial No.')}</span>
-                  <strong>#{slip.serialNo}</strong>
+                  <strong>#{slip.serialNumber}</strong>
                 </div>
               )}
             </div>
@@ -233,7 +514,7 @@ export default function VoterDetailsPage() {
             <dl className="print-slip-grid">
               <div>
                 <dt>{t('Voter Full Name')}</dt>
-                <dd>{slip.name}</dd>
+                <dd>{displayValue(slip.fullName)}</dd>
               </div>
               {slip.epicNumber && (
                 <div>
@@ -243,79 +524,83 @@ export default function VoterDetailsPage() {
               )}
               <div>
                 <dt>{t('Age / Gender')}</dt>
-                <dd>{slip.age} {t('years')} / {t(slip.gender)}</dd>
-              </div>
-              <div>
-                <dt>{t('Record Status')}</dt>
                 <dd>
-                  {t(
-                    voterRecordStatusOptions.find((option) => option.id === slip.recordStatus)?.label ??
-                      voterRecordStatusOptions[0].label,
-                  )}
+                  {displayValue(slip.age)} {t('years')} / {displayValue(slip.gender)}
                 </dd>
               </div>
-              {slip.guardianName && (
+              <div>
+                <dt>{t('Voter Status')}</dt>
+                <dd>{displayValue(slip.status)}</dd>
+              </div>
+              {slip.relativeName && (
                 <div>
-                  <dt>{t('Father / Guardian Name')}</dt>
-                  <dd>{slip.guardianName}</dd>
-                </div>
-              )}
-              {slip.relation && (
-                <div>
-                  <dt>{t('Relationship')}</dt>
-                  <dd>{t(slip.relation)}</dd>
+                  <dt>{displayValue(slip.relationType) !== '—' ? slip.relationType : t('Relative Name')}</dt>
+                  <dd>{slip.relativeName}</dd>
                 </div>
               )}
               <div>
                 <dt>{t('Voter ID')}</dt>
-                <dd>{slip.id}</dd>
+                <dd>{String(slip.id)}</dd>
               </div>
               <div>
                 <dt>{t('Ward Number & Name')}</dt>
-                <dd>{t(voter.ward)}</dd>
+                <dd>{displayValue(voter.wardName ?? voter.wardNo)}</dd>
               </div>
               <div>
-                <dt>{t('Booth & Part No.')}</dt>
-                <dd>{voter.pollingStationNo} ({t('Part')} {voter.partNo})</dd>
+                <dt>{t('Part No.')}</dt>
+                <dd>{displayValue(slip.partNumber ?? voter.partNumber)}</dd>
               </div>
-              <div className="print-slip-wide">
-                <dt>{t('Polling Station')}</dt>
-                <dd>{t(voter.pollingStation)}</dd>
-              </div>
-              <div className="print-slip-wide">
-                <dt>{t('Registered Address')}</dt>
-                <dd>
-                  {t(voter.address.houseNo)}, {t(voter.address.street)}, {t(voter.address.locality)}, {t(voter.address.city)} - {voter.address.pincode}
-                </dd>
-              </div>
+              {family?.pollingBooth && (
+                <div className="print-slip-wide">
+                  <dt>{t('Polling Station')}</dt>
+                  <dd>{family.pollingBooth}</dd>
+                </div>
+              )}
+              {familyAddress && (
+                <div className="print-slip-wide">
+                  <dt>{t('Registered Address')}</dt>
+                  <dd>{familyAddress}</dd>
+                </div>
+              )}
             </dl>
           </div>
         </div>
       ))}
+
       {/* Header Banner */}
       <header className="print-profile-header relative bg-gradient-to-br from-[#f27b32] via-[#ef6b2f] to-[#d95424] pb-20 pt-5 text-white sm:pb-28 sm:pt-8">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,214,152,0.26),transparent_46%)]" />
         <div className="relative mx-auto max-w-5xl px-3.5 sm:px-6 lg:px-8">
           {/* Top navigation */}
-          <div className="flex items-center justify-between gap-2">
-            <Link
-              href="/search"
-              className="print:hidden inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold backdrop-blur transition hover:bg-white/25 sm:gap-2 sm:px-3.5 sm:py-2 sm:text-sm"
-            >
-              <ArrowLeft size={15} />
-              <span className="hidden sm:inline">{t('Back to Directory')}</span>
-              <span className="sm:hidden">{t('Directory')}</span>
-            </Link>
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              {isStarred && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-200 backdrop-blur ring-1 ring-inset ring-amber-300/40 sm:text-xs">
+              <button
+                type="button"
+                onClick={handleBack}
+                className="print:hidden inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold backdrop-blur transition hover:bg-white/25 sm:gap-2 sm:px-3.5 sm:py-2 sm:text-sm"
+              >
+                <ArrowLeft size={15} />
+                <span>{t('Back')}</span>
+              </button>
+              <Link
+                href="/search"
+                className="print:hidden hidden items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-white/90 backdrop-blur transition hover:bg-white/20 sm:inline-flex sm:py-2 sm:text-sm"
+              >
+                <span>{t('Directory')}</span>
+              </Link>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <LanguageSwitcher className="print:hidden" onOrange />
+              {(isStarred || voter.isVip) && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-100 backdrop-blur ring-1 ring-inset ring-amber-300/40 sm:text-xs">
                   <Star size={12} className="fill-amber-300 text-amber-300" />
-                  {t('Star Marked')}
+                  {voter.isVip ? t('VIP') : t('Star Marked')}
                 </span>
               )}
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider backdrop-blur ring-1 ring-inset sm:px-3 sm:text-xs ${recordStatusBadgeClass}`}>
-                <RecordStatusIcon size={13} />
-                <span>{t(currentRecordStatus.label)}</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur ring-1 ring-inset ring-white/30 sm:px-3 sm:text-xs">
+                <ShieldCheck size={13} />
+                <span>{displayValue(voter.status)}</span>
               </span>
             </div>
           </div>
@@ -323,30 +608,15 @@ export default function VoterDetailsPage() {
           {/* Voter Hero Profile */}
           <div className="mt-6 flex flex-row items-start gap-3 sm:items-center sm:gap-6">
             <div
-              className={`avatar avatar-${voter.color} grid size-16 shrink-0 place-items-center rounded-2xl text-xl font-bold shadow-md sm:size-20 sm:text-2xl md:size-24 md:text-3xl`}
+              className={`avatar avatar-${getAvatarTone(voter.colorCode)} grid size-16 shrink-0 place-items-center rounded-2xl text-xl font-bold shadow-md sm:size-20 sm:text-2xl md:size-24 md:text-3xl`}
             >
-              {voter.initials}
+              {getInitials(voter.fullName)}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl md:text-3xl">
-                  {voter.name}
+                  {displayValue(voter.fullName)}
                 </h1>
-                {isStarred && (
-                  <button
-                    type="button"
-                    onClick={handleToggleStarred}
-                    title={t('Click to remove star')}
-                    className="grid size-6 place-items-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition hover:scale-110"
-                  >
-                    <Star size={13} className="fill-current" />
-                  </button>
-                )}
-                <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset sm:text-xs ${recordStatusBadgeClass}`}>
-                  <RecordStatusIcon size={11} /> {t(currentRecordStatus.label)}
-                </span>
-
-                {/* Status Color Badge in Header */}
                 <button
                   type="button"
                   onClick={() => setStatusDialogOpen(true)}
@@ -356,18 +626,35 @@ export default function VoterDetailsPage() {
                   <span className={`size-2.5 rounded-full shadow-sm ${currentStatus.dotClass}`} />
                   <span>{t(currentStatus.name)} ({t(currentStatus.label)})</span>
                 </button>
+                {voter.isVisited !== null && voter.isVisited !== undefined && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
+                      voter.isVisited
+                        ? 'bg-emerald-500/20 text-emerald-100 ring-emerald-300/40'
+                        : 'bg-white/15 text-white/90 ring-white/25'
+                    }`}
+                  >
+                    {voter.isVisited ? <CheckCircle2 size={11} /> : <Clock size={11} />}
+                    <span>{voter.isVisited ? t('Visited') : t('Not Visited')}</span>
+                  </span>
+                )}
               </div>
 
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/90 sm:gap-x-4 sm:text-sm">
-                <span className="font-mono font-medium text-white/95">{voter.id}</span>
+                <span className="font-mono font-medium text-white/95">ID: {String(voter.id)}</span>
                 <span className="hidden text-white/40 sm:inline">•</span>
                 <span>
-                  EPIC: <span className="font-mono font-semibold">{voter.epicNumber}</span>
+                  {t('EPIC')}:{' '}
+                  <span className="font-mono font-semibold">{displayValue(voter.epicNumber)}</span>
                 </span>
-                <span className="hidden text-white/40 sm:inline">•</span>
-                <span className="inline-flex items-center gap-1">
-                  <MapPin size={13} /> {t(voter.ward.split(' · ')[0])}
-                </span>
+                {wardDisplay && (
+                  <>
+                    <span className="hidden text-white/40 sm:inline">•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin size={13} /> {wardDisplay}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -377,7 +664,7 @@ export default function VoterDetailsPage() {
       {/* Main Content Card Container */}
       <div className="relative mx-auto -mt-12 max-w-5xl px-3.5 pb-2 sm:-mt-16 sm:px-6 sm:pb-3 lg:px-8">
         <div className="overflow-hidden rounded-2xl border border-[#ebe7e1] bg-white shadow-[0_12px_36px_rgba(54,42,30,0.06)] sm:rounded-3xl">
-          {/* Two Tabs: Person & His Family */}
+          {/* Tabs: Person & Family */}
           <div className="flex border-b border-[#f0ede8] bg-[#fcfbfa] px-2 pt-1 sm:px-6 sm:pt-2">
             <button
               type="button"
@@ -389,7 +676,7 @@ export default function VoterDetailsPage() {
               }`}
             >
               <User size={15} />
-              <span>{t('Person')}</span>
+              <span>{t('Voter Profile')}</span>
             </button>
             <button
               type="button"
@@ -401,7 +688,7 @@ export default function VoterDetailsPage() {
               }`}
             >
               <Users size={15} />
-              <span>{t('His Family')}</span>
+              <span>{t('Family Members')}</span>
               <span
                 className={`ml-1 rounded-full px-1.5 py-0.2 text-[10px] font-bold sm:px-2 sm:py-0.5 sm:text-xs ${
                   activeTab === 'family'
@@ -409,17 +696,17 @@ export default function VoterDetailsPage() {
                     : 'bg-[#f0ebe5] text-[#7a746e]'
                 }`}
               >
-                {voter.family.length}
+                {familyMembers.length}
               </span>
             </button>
           </div>
 
-          {/* Tab 1: Person Details */}
+          {/* Tab 1: Voter Profile, Ward & Family Info */}
           {activeTab === 'person' && (
             <div className="p-4 sm:p-6 md:p-8">
               <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
-                {/* Identity & Demographics */}
-                <div className="rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-4 sm:p-5">
+                {/* Personal Details */}
+                <section className="rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-4 sm:p-5">
                   <div className="mb-3 flex items-center gap-2 text-xs font-bold text-[#282521] sm:text-sm">
                     <div className="grid size-6 place-items-center rounded-lg bg-[#ffe8db] text-[#d95424] sm:size-7">
                       <User size={14} />
@@ -429,40 +716,78 @@ export default function VoterDetailsPage() {
                   <dl className="divide-y divide-[#ede9e3] text-xs sm:text-sm">
                     <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
                       <dt className="text-[#88817a]">{t('Full Name')}</dt>
-                      <dd className="font-semibold text-[#282521] sm:text-right">{voter.name}</dd>
+                      <dd className="font-semibold text-[#282521] sm:text-right">
+                        {displayValue(voter.fullName)}
+                      </dd>
                     </div>
                     <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">{t('Age / Gender')}</dt>
+                      <dt className="text-[#88817a]">{t('EPIC Number')}</dt>
+                      <dd className="font-mono font-semibold text-[#282521] sm:text-right">
+                        {displayValue(voter.epicNumber)}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('Gender')}</dt>
                       <dd className="font-medium text-[#282521] sm:text-right">
-                        {voter.age} {t('years')} • {t(voter.gender)}
+                        {displayValue(voter.gender)}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('Age')}</dt>
+                      <dd className="font-medium text-[#282521] sm:text-right">
+                        {voter.age !== null && voter.age !== undefined
+                          ? `${voter.age} ${t('years')}`
+                          : '—'}
                       </dd>
                     </div>
                     <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
                       <dt className="text-[#88817a]">{t('Date of Birth')}</dt>
-                      <dd className="font-medium text-[#282521] sm:text-right">{voter.dob}</dd>
-                    </div>
-                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">
-                        {t(`${voter.guardianRelation}'s Name`)}
-                      </dt>
-                      <dd className="font-medium text-[#282521] sm:text-right">{voter.guardianName}</dd>
-                    </div>
-                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">{t('Voter Status')}</dt>
-                      <dd className="sm:justify-end">
-                        <VoterRecordStatusSelect
-                          label={`${t('Voter Status')} - ${voter.name}`}
-                          value={recordStatus}
-                          onChange={handleRecordStatusChange}
-                        />
+                      <dd className="font-medium text-[#282521] sm:text-right">
+                        {formatDate(voter.dateOfBirth)}
                       </dd>
                     </div>
                     <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">{t('Campaign Category')}</dt>
+                      <dt className="text-[#88817a]">{t('Mobile Number')}</dt>
+                      <dd className="font-medium text-[#282521] sm:text-right">
+                        {voter.mobile ? (
+                          <a
+                            href={`tel:${voter.mobile}`}
+                            className="inline-flex items-center gap-1 text-[#d95424] hover:underline"
+                          >
+                            <Phone size={12} />
+                            {voter.mobile}
+                          </a>
+                        ) : (
+                          '—'
+                        )}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('Relation Type')}</dt>
+                      <dd className="font-medium text-[#282521] sm:text-right">
+                        {displayValue(voter.relationType)}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('Relative Name')}</dt>
+                      <dd className="font-medium text-[#282521] sm:text-right">
+                        {displayValue(voter.relativeName)}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('Relationship to Head')}</dt>
+                      <dd className="font-medium text-[#282521] sm:text-right">
+                        {displayValue(voter.relationshipToHead)}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('Color Code')}</dt>
                       <dd className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-[#282521] sm:justify-end">
                         <span className="inline-flex items-center gap-1.5">
                           <span className={`size-2.5 rounded-full ${currentStatus.dotClass}`} />
-                          <span>{t(currentStatus.name)} ({t(currentStatus.label)})</span>
+                          <span>
+                            {t(currentStatus.name)} ({t(currentStatus.label)})
+                          </span>
                         </span>
                         {currentAdditionalStatus && (
                           <span className="inline-flex items-center gap-1.5">
@@ -473,227 +798,399 @@ export default function VoterDetailsPage() {
                         {isStarred && <Star size={13} className="fill-amber-400 text-amber-500" />}
                       </dd>
                     </div>
-                  </dl>
-                </div>
-
-                {/* Electoral Roll Information */}
-                <div className="rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-4 sm:p-5">
-                  <div className="mb-3 flex items-center gap-2 text-xs font-bold text-[#282521] sm:text-sm">
-                    <div className="grid size-6 place-items-center rounded-lg bg-[#ffe8db] text-[#d95424] sm:size-7">
-                      <Vote size={14} />
-                    </div>
-                    <span>{t('Electoral & Polling Details')}</span>
-                  </div>
-                  <dl className="divide-y divide-[#ede9e3] text-xs sm:text-sm">
                     <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">{t('Voter ID')}</dt>
-                      <dd className="font-mono font-semibold text-[#282521] sm:text-right">{voter.id}</dd>
-                    </div>
-                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">{t('EPIC Card No.')}</dt>
-                      <dd className="font-mono font-semibold text-[#282521] sm:text-right">{voter.epicNumber}</dd>
-                    </div>
-                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">{t('Ward Constituency')}</dt>
-                      <dd className="font-medium text-[#282521] sm:text-right">{t(voter.ward)}</dd>
-                    </div>
-                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">{t('Part / Serial No.')}</dt>
-                      <dd className="font-mono font-medium text-[#282521] sm:text-right">
-                        {t('Part')} {voter.partNo} • {t('Serial')} #{voter.serialNo}
+                      <dt className="text-[#88817a]">{t('Voter Status')}</dt>
+                      <dd className="font-semibold capitalize text-[#282521] sm:text-right">
+                        {displayValue(voter.status)}
                       </dd>
                     </div>
                     <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">{t('Registration Date')}</dt>
-                      <dd className="font-medium text-[#282521] sm:text-right">{voter.registrationDate}</dd>
+                      <dt className="text-[#88817a]">{t('Voter Condition')}</dt>
+                      <dd className="sm:justify-end">
+                        <VoterRecordStatusSelect
+                          label={`${t('Voter Condition')} - ${displayValue(voter.fullName)}`}
+                          value={recordStatus}
+                          onChange={handleConditionChange}
+                          menuClassName="left-0 right-auto sm:left-auto sm:right-0"
+                        />
+                        {conditionFeedbackError && (
+                          <p role="alert" className="mt-1 text-[11px] font-medium text-rose-700 sm:text-right">
+                            {conditionFeedbackError}
+                          </p>
+                        )}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('Visited Status')}</dt>
+                      <dd className="font-medium text-[#282521] sm:text-right">
+                        {voter.isVisited === null || voter.isVisited === undefined
+                          ? '—'
+                          : voter.isVisited
+                            ? t('Visited')
+                            : t('Not Visited')}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('VIP Status')}</dt>
+                      <dd className="font-medium text-[#282521] sm:text-right">
+                        {voter.isVip === null || voter.isVip === undefined
+                          ? '—'
+                          : voter.isVip
+                            ? t('VIP')
+                            : t('Standard')}
+                      </dd>
                     </div>
                   </dl>
-                </div>
+                </section>
 
-                {/* Polling Station */}
-                <div className="rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-4 sm:p-5">
-                  <div className="mb-3 flex items-center gap-2 text-xs font-bold text-[#282521] sm:text-sm">
-                    <div className="grid size-6 place-items-center rounded-lg bg-[#ffe8db] text-[#d95424] sm:size-7">
-                      <Building size={14} />
+                {/* Ward & Polling Details + Family Information */}
+                <div className="space-y-4 sm:space-y-6">
+                  <section className="rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-4 sm:p-5">
+                    <div className="mb-3 flex items-center gap-2 text-xs font-bold text-[#282521] sm:text-sm">
+                      <div className="grid size-6 place-items-center rounded-lg bg-[#ffe8db] text-[#d95424] sm:size-7">
+                        <Vote size={14} />
+                      </div>
+                      <span>{t('Ward & Polling Details')}</span>
                     </div>
-                    <span>{t('Designated Polling Station')}</span>
-                  </div>
-                  <div className="space-y-2.5 text-xs sm:text-sm">
-                    <div>
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#88817a] sm:text-xs">
-                        {t('Station Name & Room')}
+                    <dl className="divide-y divide-[#ede9e3] text-xs sm:text-sm">
+                      <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                        <dt className="text-[#88817a]">{t('Ward Name')}</dt>
+                        <dd className="font-semibold text-[#282521] sm:text-right">
+                          {displayValue(voter.wardName)}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                        <dt className="text-[#88817a]">{t('Ward Number')}</dt>
+                        <dd className="font-mono font-medium text-[#282521] sm:text-right">
+                          {displayValue(voter.wardNo ?? family?.wardNo)}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                        <dt className="text-[#88817a]">{t('Part Number')}</dt>
+                        <dd className="font-mono font-medium text-[#282521] sm:text-right">
+                          {displayValue(voter.partNumber)}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                        <dt className="text-[#88817a]">{t('Serial Number')}</dt>
+                        <dd className="font-mono font-medium text-[#282521] sm:text-right">
+                          {voter.serialNumber !== null && voter.serialNumber !== undefined
+                            ? `#${voter.serialNumber}`
+                            : '—'}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                        <dt className="text-[#88817a]">{t('Polling Booth')}</dt>
+                        <dd className="font-medium text-[#282521] sm:text-right">
+                          {displayValue(family?.pollingBooth)}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                        <dt className="text-[#88817a]">{t('Constituency')}</dt>
+                        <dd className="font-medium text-[#282521] sm:text-right">
+                          {displayValue(family?.constituency)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
+
+                  {/* Family Information */}
+                  <section className="rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-4 sm:p-5">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#282521] sm:text-sm">
+                        <div className="grid size-6 place-items-center rounded-lg bg-[#ffe8db] text-[#d95424] sm:size-7">
+                          <Home size={14} />
+                        </div>
+                        <span>{t('Family Information')}</span>
+                      </div>
+                      {family && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('family')}
+                          className="text-xs font-semibold text-[#d95424] hover:underline"
+                        >
+                          {t('View Members')} ({familyMembers.length})
+                        </button>
+                      )}
+                    </div>
+
+                    {family ? (
+                      <dl className="divide-y divide-[#ede9e3] text-xs sm:text-sm">
+                        <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                          <dt className="text-[#88817a]">{t('Family Code')}</dt>
+                          <dd className="font-mono font-semibold text-[#282521] sm:text-right">
+                            {displayValue(family.familyCode)}
+                          </dd>
+                        </div>
+                        <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                          <dt className="text-[#88817a]">{t('Family Head Name')}</dt>
+                          <dd className="font-semibold text-[#282521] sm:text-right">
+                            {displayValue(family.headName)}
+                          </dd>
+                        </div>
+                        <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                          <dt className="text-[#88817a]">{t('House Number')}</dt>
+                          <dd className="font-medium text-[#282521] sm:text-right">
+                            {displayValue(family.houseNo)}
+                          </dd>
+                        </div>
+                        <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                          <dt className="text-[#88817a]">{t('Address Line')}</dt>
+                          <dd className="font-medium text-[#282521] sm:text-right">
+                            {displayValue(family.addressLine)}
+                          </dd>
+                        </div>
+                        <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                          <dt className="text-[#88817a]">{t('Ward Number')}</dt>
+                          <dd className="font-medium text-[#282521] sm:text-right">
+                            {displayValue(family.wardNo)}
+                          </dd>
+                        </div>
+                        <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                          <dt className="text-[#88817a]">{t('City / State')}</dt>
+                          <dd className="font-medium text-[#282521] sm:text-right">
+                            {[family.city, family.state].filter(Boolean).join(', ') || '—'}
+                          </dd>
+                        </div>
+                        <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                          <dt className="text-[#88817a]">{t('PIN Code')}</dt>
+                          <dd className="font-mono font-medium text-[#282521] sm:text-right">
+                            {displayValue(family.pincode)}
+                          </dd>
+                        </div>
+                        <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                          <dt className="text-[#88817a]">{t('Total Family Members')}</dt>
+                          <dd className="font-bold text-[#d95424] sm:text-right">
+                            {totalFamilyMembers}
+                          </dd>
+                        </div>
+                      </dl>
+                    ) : (
+                      <p className="text-xs text-[#79736d]">
+                        {t('No family information available for this voter.')}
                       </p>
-                      <p className="mt-1 font-semibold text-[#282521]">{t(voter.pollingStation)}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[#79736d] sm:text-xs">
-                      <span className="rounded-md border border-[#e5e0d8] bg-white px-2 py-0.5 font-mono font-medium">
-                        {t('Booth ID:')} {voter.pollingStationNo}
-                      </span>
-                      <span>• {t('Wheelchair Accessible')}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Residential Address & Contact */}
-                <div className="rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-4 sm:p-5">
-                  <div className="mb-3 flex items-center gap-2 text-xs font-bold text-[#282521] sm:text-sm">
-                    <div className="grid size-6 place-items-center rounded-lg bg-[#ffe8db] text-[#d95424] sm:size-7">
-                      <Home size={14} />
-                    </div>
-                    <span>{t('Residential Address')}</span>
-                  </div>
-                  <div className="space-y-1.5 text-xs sm:text-sm">
-                    <p className="font-semibold text-[#282521]">{t(voter.address.houseNo)}</p>
-                    <p className="text-[#645e57]">{t(voter.address.street)}</p>
-                    <p className="text-[#645e57]">
-                      {t(voter.address.locality)}, {t(voter.address.city)} - {voter.address.pincode}
-                    </p>
-                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#ede9e3] pt-2 text-[11px] text-[#79736d] sm:text-xs">
-                      <span className="inline-flex items-center gap-1 font-medium">
-                        <Phone size={11} /> {voter.contact.phone}
-                      </span>
-                      <span>•</span>
-                      <span className="inline-flex items-center gap-1 font-medium">
-                        <Mail size={11} /> {voter.contact.email}
-                      </span>
-                    </div>
-                  </div>
+                    )}
+                  </section>
                 </div>
               </div>
             </div>
           )}
 
-          {/* Tab 2: His Family */}
+          {/* Tab 2: Family Members */}
           {activeTab === 'family' && (
             <div className="p-4 sm:p-6 md:p-8">
-              {/* Family overview header */}
+              {/* Family Overview Header */}
               <div className="mb-5 rounded-2xl border border-[#fae2d0] bg-gradient-to-r from-[#fff7f0] to-[#fbf8f5] p-4 sm:mb-6 sm:p-5">
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <h2 className="text-sm font-bold text-[#282521] sm:text-base">{t('Household Members')}</h2>
+                    <h2 className="text-sm font-bold text-[#282521] sm:text-base">
+                      {t('Household Members')}
+                      {family?.headName ? ` · ${family.headName}` : ''}
+                    </h2>
                     <p className="mt-0.5 text-[11px] text-[#7f776e] sm:text-xs">
-                      {t('Registered electors residing at {address}', {
-                        address: `${voter.address.houseNo}, ${t(voter.address.locality)}`,
-                      })}
+                      {familyAddress || t('Registered household members')}
                     </p>
+                    {family?.pollingBooth && (
+                      <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#7f776e] sm:text-xs">
+                        <Building size={12} /> {family.pollingBooth}
+                      </p>
+                    )}
                   </div>
                   <span className="inline-flex items-center gap-1.5 self-start rounded-xl border border-[#f0dfd2] bg-white px-2.5 py-1 text-xs font-semibold text-[#d95424] shadow-sm sm:self-auto sm:px-3 sm:py-1.5">
-                    <Users size={13} /> {voter.family.length + 1} {t('Household Electors')}
+                    <Users size={13} /> {totalFamilyMembers} {t('Household Electors')}
                   </span>
                 </div>
               </div>
 
-              {/* Family members cards */}
-              <div className="grid gap-3.5 sm:gap-4 md:grid-cols-2">
-                {/* The Voter himself/herself as Head / Member */}
-                <div className="rounded-2xl border-2 border-[#d95424]/40 bg-[#fffbf8] p-4 shadow-sm sm:p-5">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#ffe9dc] px-2 py-0.5 text-[10px] font-bold text-[#c4491c] sm:text-[11px]">
-                      <Sparkles size={11} /> {t('Primary Elector (Self)')}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {isStarred && (
-                        <span className="grid size-5 place-items-center rounded-full bg-amber-100 text-amber-600">
-                          <Star size={11} className="fill-current" />
-                        </span>
-                      )}
-                      <span className="rounded-full bg-[#d95424] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white sm:text-[10px]">
-                        {t('Current Profile')}
-                      </span>
-                    </div>
+              {familyMembers.length === 0 ? (
+                <div className="flex flex-col items-center rounded-2xl border border-[#ede9e3] bg-[#faf9f7] px-6 py-12 text-center">
+                  <div className="mb-3 grid size-12 place-items-center rounded-2xl bg-[#fff3e9] text-[#dc6d32]">
+                    <Users size={21} />
                   </div>
-
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`avatar avatar-${voter.color} grid size-11 shrink-0 place-items-center rounded-full text-xs font-bold sm:size-12 sm:text-sm`}
-                    >
-                      {voter.initials}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <p className="truncate text-sm font-bold text-[#282521] sm:text-base">{voter.name}</p>
-                        {isStarred && <Star size={13} className="fill-amber-400 text-amber-500 shrink-0" />}
-                      </div>
-                      <p className="text-[11px] font-medium text-[#d95424] sm:text-xs">{t('Self / Household Head')}</p>
-                    </div>
-                  </div>
-
-                  <div className="mt-3.5 grid grid-cols-2 gap-2 border-t border-[#f4e9de] pt-2.5 text-[11px] text-[#6e6861] sm:text-xs">
-                    <div>
-                      <span className="text-[#968e85]">{t('Age / Gender:')}</span>
-                      <p className="font-semibold text-[#282521]">{voter.age} {t('yrs')} • {t(voter.gender)}</p>
-                    </div>
-                    <div>
-                      <span className="text-[#968e85]">{t('Status Color:')}</span>
-                      <p className="font-semibold text-[#282521] flex items-center gap-1">
-                        <span className={`size-2 rounded-full ${currentStatus.dotClass}`} />
-                        <span>{t(currentStatus.name)}</span>
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#f4e9de] pt-2 text-[11px] sm:text-xs">
-                    <span className="text-[#968e85]">{t('Voter Status')}</span>
-                    <VoterRecordStatusSelect
-                      label={`${t('Voter Status')} - ${voter.name}`}
-                      value={recordStatus}
-                      onChange={handleRecordStatusChange}
-                    />
-                  </div>
+                  <p className="text-sm font-semibold text-[#282521]">
+                    {t('No family members found')}
+                  </p>
+                  <p className="mt-1 text-xs text-[#89837b]">
+                    {t('No additional family member records are linked to this household.')}
+                  </p>
                 </div>
-
-                {/* Other Family Members */}
-                {voter.family.map((member, index) => (
-                  <div
-                    key={member.id}
-                    className="rounded-2xl border border-[#ebe7e1] bg-white p-4 transition hover:border-[#dbd3ca] hover:shadow-md sm:p-5"
-                  >
-                    <Link
-                      href={`/family/${encodeURIComponent(voter.id)}/${encodeURIComponent(member.id)}`}
-                      className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d95424]"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`avatar avatar-${member.color} grid size-11 shrink-0 place-items-center rounded-full text-xs font-bold sm:size-12 sm:text-sm`}
-                        >
-                          {member.initials}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-bold text-[#282521] sm:text-base">{member.name}</p>
-                          <p className="text-[11px] font-semibold text-[#c45b2c] sm:text-xs">{t(member.relation)}</p>
-                        </div>
-                      </div>
-
-                      <div className="mt-3.5 grid grid-cols-2 gap-2 border-t border-[#f2efeb] pt-2.5 text-[11px] text-[#6e6861] sm:text-xs">
-                        <div>
-                          <span className="text-[#968e85]">{t('Age / Gender:')}</span>
-                          <p className="font-semibold text-[#282521]">{member.age} {t('yrs')} • {t(member.gender)}</p>
-                        </div>
-                        <div>
-                          <span className="text-[#968e85]">{t('Voter ID:')}</span>
-                          <p className="font-mono font-semibold text-[#282521]">{member.id}</p>
-                        </div>
-                      </div>
-                    </Link>
-
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#f7f5f2] pt-2 text-[11px] sm:text-xs">
-                      <span className="text-[#968e85]">{t('Voter Status')}</span>
-                      <VoterRecordStatusSelect
-                        label={`${t('Voter Status')} - ${member.name}`}
-                        value={familyRecordStatuses[member.id] ?? 'active'}
-                        onChange={(status) => handleFamilyRecordStatusChange(member.id, status)}
-                        menuPlacement={index === voter.family.length - 1 ? 'top' : 'bottom'}
-                      />
-                    </div>
-                    {member.occupation && (
-                      <div className="mt-1 flex justify-end">
-                        <span className="truncate text-[10px] text-[#9a938a] sm:text-[11px]">
-                          {t(member.occupation)}
-                        </span>
-                      </div>
-                    )}
+              ) : (
+                <>
+                  {/* Desktop Table */}
+                  <div className="hidden overflow-x-auto rounded-2xl border border-[#ebe7e1] md:block">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead className="border-b border-[#f0ede8] bg-[#fcfbfa] text-[11px] font-semibold uppercase tracking-wider text-[#8c857e]">
+                        <tr>
+                          <th className="px-4 py-3">{t('Full Name')}</th>
+                          <th className="px-4 py-3">{t('EPIC Number')}</th>
+                          <th className="px-4 py-3">{t('Age / Gender')}</th>
+                          <th className="px-4 py-3">{t('Mobile')}</th>
+                          <th className="px-4 py-3">{t('Relation')}</th>
+                          <th className="px-4 py-3">{t('Serial')}</th>
+                          <th className="px-4 py-3">{t('Status')}</th>
+                          <th className="px-4 py-3">{t('Visited')}</th>
+                          <th className="px-4 py-3">{t('VIP')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#f2efeb] bg-white">
+                        {familyMembers.map((member) => {
+                          const isCurrent = String(member.id) === String(voter.id)
+                          return (
+                            <tr
+                              key={String(member.id)}
+                              className={`transition hover:bg-[#fff9f5] ${
+                                isCurrent ? 'bg-[#fffbf8]' : ''
+                              }`}
+                            >
+                              <td className="px-4 py-3">
+                                <Link
+                                  href={`/voter/${member.id}`}
+                                  className="inline-flex items-center gap-2 font-semibold text-[#d95424] hover:underline"
+                                >
+                                  <span>{displayValue(member.fullName)}</span>
+                                  {isCurrent && (
+                                    <span className="rounded-full bg-[#ffe9dc] px-2 py-0.5 text-[10px] font-bold text-[#c4491c]">
+                                      {t('Current')}
+                                    </span>
+                                  )}
+                                </Link>
+                              </td>
+                              <td className="px-4 py-3 font-mono text-[#5f5952]">
+                                {displayValue(member.epicNumber)}
+                              </td>
+                              <td className="px-4 py-3 text-[#3b3631]">
+                                {displayValue(member.age)} / {displayValue(member.gender)}
+                              </td>
+                              <td className="px-4 py-3 text-[#3b3631]">
+                                {displayValue(member.mobile)}
+                              </td>
+                              <td className="px-4 py-3 text-[#3b3631]">
+                                {[member.relationshipToHead, member.relationType]
+                                  .filter(Boolean)
+                                  .join(' · ') || '—'}
+                              </td>
+                              <td className="px-4 py-3 font-mono text-[#3b3631]">
+                                {member.serialNumber !== null &&
+                                member.serialNumber !== undefined
+                                  ? `#${member.serialNumber}`
+                                  : '—'}
+                              </td>
+                              <td className="px-4 py-3 capitalize text-[#3b3631]">
+                                {displayValue(member.status)}
+                              </td>
+                              <td className="px-4 py-3 text-[#3b3631]">
+                                {member.isVisited === null || member.isVisited === undefined
+                                  ? '—'
+                                  : member.isVisited
+                                    ? t('Visited')
+                                    : t('Pending')}
+                              </td>
+                              <td className="px-4 py-3 text-[#3b3631]">
+                                {member.isVip === null || member.isVip === undefined
+                                  ? '—'
+                                  : member.isVip
+                                    ? t('VIP')
+                                    : t('No')}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                ))}
-              </div>
+
+                  {/* Mobile Cards */}
+                  <div className="grid gap-3.5 md:hidden">
+                    {familyMembers.map((member) => {
+                      const isCurrent = String(member.id) === String(voter.id)
+                      return (
+                        <Link
+                          key={String(member.id)}
+                          href={`/voter/${member.id}`}
+                          className={`block rounded-2xl border p-4 transition hover:border-[#d95424]/50 hover:shadow-md ${
+                            isCurrent
+                              ? 'border-[#d95424]/40 bg-[#fffbf8]'
+                              : 'border-[#ebe7e1] bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <div
+                              className={`avatar avatar-${getAvatarTone(member.colorCode)} grid size-11 shrink-0 place-items-center rounded-full text-xs font-bold`}
+                            >
+                              {getInitials(member.fullName)}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <p className="truncate text-sm font-bold text-[#282521]">
+                                  {displayValue(member.fullName)}
+                                </p>
+                                {isCurrent && (
+                                  <span className="shrink-0 rounded-full bg-[#ffe9dc] px-2 py-0.5 text-[10px] font-bold text-[#c4491c]">
+                                    {t('Current')}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] font-semibold text-[#c45b2c]">
+                                {[member.relationshipToHead, member.relationType]
+                                  .filter(Boolean)
+                                  .join(' · ') || '—'}
+                              </p>
+                            </div>
+                            <ChevronRight size={16} className="shrink-0 text-[#c4bcae]" />
+                          </div>
+
+                          <div className="mt-3.5 grid grid-cols-2 gap-2 border-t border-[#f2efeb] pt-2.5 text-[11px] text-[#6e6861]">
+                            <div>
+                              <span className="text-[#968e85]">{t('EPIC Number')}</span>
+                              <p className="font-mono font-semibold text-[#282521]">
+                                {displayValue(member.epicNumber)}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-[#968e85]">{t('Age / Gender')}</span>
+                              <p className="font-semibold text-[#282521]">
+                                {displayValue(member.age)} {t('yrs')} • {displayValue(member.gender)}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-[#968e85]">{t('Mobile')}</span>
+                              <p className="font-semibold text-[#282521]">
+                                {displayValue(member.mobile)}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-[#968e85]">{t('Serial No.')}</span>
+                              <p className="font-mono font-semibold text-[#282521]">
+                                {member.serialNumber !== null &&
+                                member.serialNumber !== undefined
+                                  ? `#${member.serialNumber}`
+                                  : '—'}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-[#968e85]">{t('Voter Status')}</span>
+                              <p className="font-semibold capitalize text-[#282521]">
+                                {displayValue(member.status)}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-[#968e85]">{t('Visited / VIP')}</span>
+                              <p className="font-semibold text-[#282521]">
+                                {member.isVisited === null || member.isVisited === undefined
+                                  ? '—'
+                                  : member.isVisited
+                                    ? t('Visited')
+                                    : t('Pending')}
+                                {member.isVip ? ` · ${t('VIP')}` : ''}
+                              </p>
+                            </div>
+                          </div>
+                        </Link>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -710,7 +1207,7 @@ export default function VoterDetailsPage() {
         </button>
       </div>
 
-      {/* Fixed Bottom Status Bar */}
+      {/* Fixed Sticky Bottom Status Bar */}
       <nav
         aria-label={t('Voter status control bar')}
         className="print:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[#e7e2dc] bg-white/95 px-3.5 py-2.5 backdrop-blur-md shadow-[0_-8px_24px_rgba(40,30,20,0.08)] sm:px-6 sm:py-3"
@@ -730,20 +1227,23 @@ export default function VoterDetailsPage() {
               <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8a837c] leading-none">
                 {t('Voter Status')}
               </p>
-              <p className="truncate text-xs font-bold text-[#282521] sm:text-sm mt-0.5">
+              <p className="mt-0.5 truncate text-xs font-bold text-[#282521] sm:text-sm">
                 {t(currentStatus.name)}{' '}
                 <span className="font-medium text-[#79736d]">({t(currentStatus.label)})</span>
               </p>
               <p className="truncate text-[10px] font-medium text-[#79736d] sm:text-xs">
-                {t('Additional color')}: {currentAdditionalStatus ? t(currentAdditionalStatus.name) : t('Not selected')}
+                {t('Additional color')}:{' '}
+                {currentAdditionalStatus ? t(currentAdditionalStatus.name) : t('Not selected')}
               </p>
             </div>
-            <ChevronUp size={14} className="shrink-0 text-[#a09890] transition group-hover:text-[#d95424]" />
+            <ChevronUp
+              size={14}
+              className="shrink-0 text-[#a09890] transition group-hover:text-[#d95424]"
+            />
           </button>
 
           {/* Action buttons: Change Color & Star Mark */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Change Status Color Dialog Trigger */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setStatusDialogOpen(true)}
@@ -754,10 +1254,10 @@ export default function VoterDetailsPage() {
               <span className="sm:hidden">{t('Status')}</span>
             </button>
 
-            {/* Star Mark Toggle Button */}
             <button
               type="button"
               onClick={handleToggleStarred}
+              disabled={vipMutation.isPending}
               aria-pressed={isStarred}
               className={`flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition sm:px-4 sm:py-2.5 sm:text-sm ${
                 isStarred
@@ -769,7 +1269,9 @@ export default function VoterDetailsPage() {
                 size={16}
                 className={isStarred ? 'fill-amber-400 text-amber-500' : 'text-[#9c948b]'}
               />
-              <span className="hidden xs:inline">{isStarred ? t('Starred') : t('Star Mark')}</span>
+              <span className="hidden xs:inline">
+                {isStarred ? t('Starred') : t('Star Mark')}
+              </span>
             </button>
           </div>
         </div>
@@ -784,20 +1286,22 @@ export default function VoterDetailsPage() {
           onClick={() => setStatusDialogOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-t-3xl border border-[#ebe5de] bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6 max-h-[90vh] overflow-y-auto"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[#ebe5de] bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Dialog Header */}
             <div className="flex items-start justify-between gap-3 border-b border-[#f0ede8] pb-4">
               <div>
                 <div className="flex items-center gap-2">
                   <div className="grid size-8 place-items-center rounded-xl bg-[#fff3e9] text-[#d95424]">
                     <Palette size={18} />
                   </div>
-                  <h2 className="text-base font-bold text-[#282521] sm:text-lg">{t('Set Voter Status Color')}</h2>
+                  <h2 className="text-base font-bold text-[#282521] sm:text-lg">
+                    {t('Set Voter Status Color')}
+                  </h2>
                 </div>
                 <p className="mt-1 text-xs text-[#79736d]">
-                  {t('Assign a color category to classify')} <span className="font-semibold text-[#282521]">{voter.name}</span>.
+                  {t('Assign a color category to classify')}{' '}
+                  <span className="font-semibold text-[#282521]">{displayValue(voter.fullName)}</span>.
                 </p>
               </div>
               <button
@@ -813,6 +1317,11 @@ export default function VoterDetailsPage() {
             <p className="mt-4 text-xs leading-relaxed text-[#79736d]">
               {t('Choose one color from each group. Your choices are saved separately.')}
             </p>
+            {statusFeedbackError && (
+              <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {statusFeedbackError}
+              </p>
+            )}
 
             <section className="mt-4" aria-labelledby="primary-status-heading">
               <div className="mb-2 flex items-center justify-between gap-2">
@@ -832,14 +1341,18 @@ export default function VoterDetailsPage() {
                       onClick={() => handleStatusChange(item.id)}
                       className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
                         isSelected
-                          ? `${item.badgeClass} ring-2 ring-offset-1 font-semibold shadow-sm`
+                          ? `${item.badgeClass} font-semibold shadow-sm ring-2 ring-offset-1`
                           : 'border-[#ebe5de] bg-white hover:border-[#d95424]/40 hover:bg-[#fffbf8]'
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        <span className={`size-5 shrink-0 rounded-full shadow-inner ring-2 ring-white ${item.dotClass}`} />
+                        <span
+                          className={`size-5 shrink-0 rounded-full shadow-inner ring-2 ring-white ${item.dotClass}`}
+                        />
                         <div className="min-w-0">
-                          <p className="truncate text-xs font-bold text-[#282521] sm:text-sm">{t(item.name)}</p>
+                          <p className="truncate text-xs font-bold text-[#282521] sm:text-sm">
+                            {t(item.name)}
+                          </p>
                           <p className="truncate text-[11px] text-[#78726b]">({t(item.label)})</p>
                         </div>
                       </div>
@@ -850,7 +1363,10 @@ export default function VoterDetailsPage() {
               </div>
             </section>
 
-            <section className="mt-5 border-t border-[#f0ede8] pt-4" aria-labelledby="additional-status-heading">
+            <section
+              className="mt-5 border-t border-[#f0ede8] pt-4"
+              aria-labelledby="additional-status-heading"
+            >
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 id="additional-status-heading" className="text-sm font-bold text-[#282521]">
                   {t('Additional color')}
@@ -868,13 +1384,17 @@ export default function VoterDetailsPage() {
                       onClick={() => handleAdditionalStatusChange(item.id)}
                       className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
                         isSelected
-                          ? `${item.badgeClass} ring-2 ring-offset-1 font-semibold shadow-sm`
+                          ? `${item.badgeClass} font-semibold shadow-sm ring-2 ring-offset-1`
                           : 'border-[#ebe5de] bg-white hover:border-[#d95424]/40 hover:bg-[#fffbf8]'
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className={`size-5 shrink-0 rounded-full shadow-inner ring-2 ring-white ${item.dotClass}`} />
-                        <p className="truncate text-xs font-bold text-[#282521] sm:text-sm">{t(item.name)}</p>
+                        <span
+                          className={`size-5 shrink-0 rounded-full shadow-inner ring-2 ring-white ${item.dotClass}`}
+                        />
+                        <p className="truncate text-xs font-bold text-[#282521] sm:text-sm">
+                          {t(item.name)}
+                        </p>
                       </div>
                       {isSelected && <Check size={16} className="ml-2 shrink-0 text-current" />}
                     </button>
@@ -883,7 +1403,6 @@ export default function VoterDetailsPage() {
               </div>
             </section>
 
-            {/* Star Mark Toggle inside dialog */}
             <div className="mt-4 flex items-center justify-between rounded-xl border border-[#ebe5de] bg-[#fbf9f7] p-3.5">
               <div className="flex items-center gap-2.5">
                 <div
@@ -894,13 +1413,18 @@ export default function VoterDetailsPage() {
                   <Star size={17} className={isStarred ? 'fill-amber-400 text-amber-500' : ''} />
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-[#282521] sm:text-sm">{t('Star Mark this Voter')}</p>
-                  <p className="text-[11px] text-[#79736d]">{t('Mark as key elector / priority contact')}</p>
+                  <p className="text-xs font-bold text-[#282521] sm:text-sm">
+                    {t('Star Mark this Voter')}
+                  </p>
+                  <p className="text-[11px] text-[#79736d]">
+                    {t('Mark as key elector / priority contact')}
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleToggleStarred}
+                disabled={vipMutation.isPending}
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                   isStarred
                     ? 'bg-amber-500 text-white shadow-sm hover:bg-amber-600'
@@ -911,7 +1435,6 @@ export default function VoterDetailsPage() {
               </button>
             </div>
 
-            {/* Dialog Footer Actions */}
             <div className="mt-5 flex justify-end gap-2 border-t border-[#f0ede8] pt-3">
               <button
                 type="button"
