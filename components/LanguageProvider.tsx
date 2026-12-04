@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { translate, type Language } from '@/lib/translations'
 
 interface LanguageContextValue {
@@ -21,6 +22,7 @@ const LanguageContext = createContext<LanguageContextValue | null>(null)
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>('en')
+  const queryClient = useQueryClient()
 
   useEffect(() => {
     const savedLanguage = window.localStorage.getItem('app-language')
@@ -33,10 +35,14 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = language
   }, [language])
 
-  const setLanguage = useCallback((nextLanguage: Language) => {
-    window.localStorage.setItem('app-language', nextLanguage)
-    setLanguageState(nextLanguage)
-  }, [])
+  const setLanguage = useCallback(
+    (nextLanguage: Language) => {
+      window.localStorage.setItem('app-language', nextLanguage)
+      setLanguageState(nextLanguage)
+      void queryClient.invalidateQueries()
+    },
+    [queryClient],
+  )
 
   const t = useCallback(
     (text: string, values?: Record<string, string | number>) =>
@@ -52,7 +58,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   return (
     <LanguageContext.Provider value={value}>
       {children}
-      <div className="print:hidden fixed bottom-4 right-4 z-[60] hidden md:block">
+      <div className="print:hidden fixed bottom-20 left-4 z-[60] md:bottom-4 md:left-4">
         <LanguageSwitcher className="shadow-md" />
       </div>
     </LanguageContext.Provider>

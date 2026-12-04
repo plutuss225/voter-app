@@ -102,6 +102,14 @@ export default function SearchPage() {
   const { t } = useLanguage()
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
+
+  useEffect(() => {
+    const initialQuery = new URLSearchParams(window.location.search).get('q')?.trim()
+    if (initialQuery) {
+      setQuery(initialQuery)
+      setDebouncedQuery(initialQuery)
+    }
+  }, [])
   const [selectedWardName, setSelectedWardName] = useState('')
   const [wardOpen, setWardOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -144,8 +152,19 @@ export default function SearchPage() {
     return () => window.clearTimeout(timer)
   }, [query])
 
+  const activeWard = useMemo(
+    () => assignedWards.find((ward) => ward.resolvedWardName === activeWardName),
+    [assignedWards, activeWardName],
+  )
+
   const votersQuery = useInfiniteQuery(
     fieldExecutiveVotersInfiniteQueryOptions({
+      wardNo:
+        activeWard?.wardNo !== undefined &&
+        activeWard?.wardNo !== null &&
+        String(activeWard.wardNo).trim() !== ''
+          ? String(activeWard.wardNo).trim()
+          : undefined,
       wardName: activeWardName,
       search: debouncedQuery,
     }),

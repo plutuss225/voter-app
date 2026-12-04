@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
-import { getBackendUrl } from '@/lib/api-client'
+import { getBackendUrl, getStoredLanguage } from '@/lib/api-client'
 import { fieldExecutiveTokenStorageKey } from '@/lib/field-executive-party'
 
 export interface ExecutiveVoterFamily {
@@ -79,7 +79,8 @@ export interface ExecutiveVoterScrollResponse {
 }
 
 export interface FetchExecutiveVotersFilters {
-  wardName: string
+  wardName?: string
+  wardNo?: string
   search?: string
   status?: string
   colorCode?: string
@@ -243,7 +244,11 @@ export async function fetchExecutiveVotersPage(
   signal?: AbortSignal,
 ): Promise<ExecutiveVoterScrollResponse> {
   const params = new URLSearchParams()
-  params.set('wardName', filters.wardName.trim())
+  if (filters.wardNo?.trim()) {
+    params.set('wardNo', filters.wardNo.trim())
+  } else if (filters.wardName?.trim()) {
+    params.set('wardName', filters.wardName.trim())
+  }
   params.set('page', String(pageParam.page))
   params.set('offset', String(pageParam.offset))
   params.set('limit', String(pageParam.limit))
@@ -257,12 +262,14 @@ export async function fetchExecutiveVotersPage(
   if (filters.colorCode?.trim()) {
     params.set('colorCode', filters.colorCode.trim())
   }
+  params.set('lang', getStoredLanguage())
 
   const headers: HeadersInit = {}
   if (typeof window !== 'undefined') {
     const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
+      headers['x-lang'] = getStoredLanguage()
     }
   }
 
@@ -342,7 +349,8 @@ export function fieldExecutiveVotersInfiniteQueryOptions(
   filters: FetchExecutiveVotersFilters,
 ) {
   const normalizedFilters: FetchExecutiveVotersFilters = {
-    wardName: filters.wardName.trim(),
+    wardNo: filters.wardNo?.trim() || undefined,
+    wardName: filters.wardName?.trim() || '',
     search: filters.search?.trim() || '',
     status: filters.status?.trim() || '',
     colorCode: filters.colorCode?.trim() || '',
@@ -350,7 +358,7 @@ export function fieldExecutiveVotersInfiniteQueryOptions(
 
   return infiniteQueryOptions({
     queryKey: ['field-executive-voters', normalizedFilters] as const,
-    enabled: Boolean(normalizedFilters.wardName),
+    enabled: Boolean(normalizedFilters.wardNo || normalizedFilters.wardName),
     initialPageParam: {
       page: 1,
       offset: 0,
@@ -402,6 +410,7 @@ export async function getVoterDetails(
     const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
+      headers['x-lang'] = getStoredLanguage()
     }
   }
 
@@ -498,6 +507,7 @@ function getAuthHeaders(): HeadersInit {
     const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
+      headers['x-lang'] = getStoredLanguage()
     }
   }
   return headers
