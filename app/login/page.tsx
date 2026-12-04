@@ -40,10 +40,12 @@ async function signInFieldExecutive(credentials: FieldExecutiveSignin): Promise<
 
   if (!response.ok) {
     throw new Error(
-      getApiErrorMessage(responseBody) ??
-        (typeof responseBody === 'string' && responseBody
-          ? responseBody
-          : `Sign-in failed with status ${response.status}.`),
+      response.status === 401
+        ? 'Invalid email or password. Please try again.'
+        : getApiErrorMessage(responseBody) ??
+            (typeof responseBody === 'string' && responseBody
+              ? responseBody
+              : `Sign-in failed with status ${response.status}.`),
     )
   }
 
