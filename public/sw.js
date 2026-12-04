@@ -1,4 +1,4 @@
-const CACHE_NAME = 'voter-app-v1'
+const CACHE_NAME = 'voter-app-v2'
 const APP_SHELL = ['/', '/login', '/search', '/report', '/profile', '/help']
 
 self.addEventListener('install', (event) => {
@@ -25,6 +25,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
+  if (url.pathname.startsWith('/_next/')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(

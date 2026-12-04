@@ -100,6 +100,8 @@ const marathiTranslations: Record<string, string> = {
   'Authentication is not connected yet. This is a frontend-only login page.':
     'प्रमाणीकरण अद्याप जोडलेले नाही. हे केवळ फ्रंटएंड लॉगिन पृष्ठ आहे.',
   'Invalid username or password.': 'वापरकर्तानाव किंवा पासवर्ड चुकीचा आहे.',
+  'Invalid email or password. Please try again.':
+    'ईमेल किंवा पासवर्ड चुकीचा आहे. कृपया पुन्हा प्रयत्न करा.',
   'Password reset is not available in this frontend-only demo.':
     'या फ्रंटएंड डेमोमध्ये पासवर्ड रीसेट उपलब्ध नाही.',
   'Total Voters': 'एकूण मतदार',

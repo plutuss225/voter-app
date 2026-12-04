@@ -18,7 +18,6 @@ import {
   MapPin,
   Send,
   FileText,
-  User,
   ShieldCheck,
   ArrowRight,
   X,
@@ -45,7 +44,6 @@ const DEFAULT_CHART_SEGMENTS: ExecutiveChartSegment[] = [
 export default function HomePage() {
   const { language, t } = useLanguage()
   const [showNotificationModal, setShowNotificationModal] = useState(false)
-  const [showMapModal, setShowMapModal] = useState(false)
   const [showReportsModal, setShowReportsModal] = useState(false)
   const [selectedWard, setSelectedWard] = useState<string | null>(null)
   const selectedWardDetailsRef = useRef<HTMLDivElement>(null)
@@ -91,7 +89,7 @@ export default function HomePage() {
       <div className="mx-auto max-w-md bg-[#f8f7f5]">
         {/* 1. Hero Section: Full-width banner matching natural image aspect ratio */}
         <div className="relative z-0 w-full overflow-hidden bg-white">
-          <div className="relative w-full">
+          <div className="relative w-full pt-6">
             {/* Mobile Top Navbar inside Hero Image: Organization logo (left) + Notification bell (right) */}
             <header className="absolute inset-x-0 top-0 z-10 px-3 pt-[max(env(safe-area-inset-top),8px)] sm:px-3.5 sm:pt-2.5">
               <nav
@@ -144,7 +142,7 @@ export default function HomePage() {
 
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/hero-card.jpg"
+              src="/Hero.jpeg"
               alt={t('BJP Campaign Dashboard')}
               className="block h-auto w-full select-none"
             />
@@ -255,71 +253,6 @@ export default function HomePage() {
                     <span>{t('Start Visit')}</span>
                   </Link>
                 </div>
-              </div>
-            </section>
-
-            {/* Quick Actions Grid (4 Tiles: View Map, Reports, Notifications, Profile) */}
-            <section aria-label={t('Quick campaign actions')}>
-              <div className="flex items-center justify-between px-1">
-                <h2 className="text-sm font-bold text-[#282521] sm:text-base">{t('Quick Actions')}</h2>
-                <Link
-                  href="/search"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#ea580c] hover:underline"
-                >
-                  <span>{t('View All')}</span>
-                  <ArrowRight size={12} />
-                </Link>
-              </div>
-
-              <div className="mt-2.5 grid grid-cols-4 gap-2.5 sm:gap-3">
-                {/* View Map */}
-                <button
-                  type="button"
-                  onClick={() => setShowMapModal(true)}
-                  className="flex flex-col items-center justify-center rounded-2xl border border-[#ebe5de] bg-[#fffbf8] p-3 text-center hover:border-[#ea580c]/50 hover:bg-[#fff7f0]"
-                >
-                  <div className="grid size-10 place-items-center rounded-xl bg-[#fff2e8] text-[#ea580c] shadow-sm">
-                    <MapPin size={20} />
-                  </div>
-                  <span className="mt-1.5 text-[11px] font-semibold text-[#3b3631]">{t('View Map')}</span>
-                </button>
-
-                {/* Reports */}
-                <Link
-                  href="/report"
-                  className="flex flex-col items-center justify-center rounded-2xl border border-[#ebe5de] bg-[#fdfcff] p-3 text-center hover:border-purple-300 hover:bg-[#f8f5fe]"
-                >
-                  <div className="grid size-10 place-items-center rounded-xl bg-[#f4effe] text-[#8b5cf6] shadow-sm">
-                    <FileText size={20} />
-                  </div>
-                  <span className="mt-1.5 text-[11px] font-semibold text-[#3b3631]">{t('Reports')}</span>
-                </Link>
-
-                {/* Notifications */}
-                <button
-                  type="button"
-                  onClick={() => setShowNotificationModal(true)}
-                  className="relative flex flex-col items-center justify-center rounded-2xl border border-[#ebe5de] bg-[#fbfdff] p-3 text-center hover:border-blue-300 hover:bg-[#f3f8fe]"
-                >
-                  <div className="relative grid size-10 place-items-center rounded-xl bg-[#edf5ff] text-[#2563eb] shadow-sm">
-                    <Bell size={20} />
-                    <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white">
-                      3
-                    </span>
-                  </div>
-                  <span className="mt-1.5 text-[11px] font-semibold text-[#3b3631]">{t('Notifications')}</span>
-                </button>
-
-                {/* Profile */}
-                <Link
-                  href="/profile"
-                  className="flex flex-col items-center justify-center rounded-2xl border border-[#ebe5de] bg-[#fafffb] p-3 text-center hover:border-emerald-300 hover:bg-[#f1faf4]"
-                >
-                  <div className="grid size-10 place-items-center rounded-xl bg-[#edf9f2] text-[#10b981] shadow-sm">
-                    <User size={20} />
-                  </div>
-                  <span className="mt-1.5 text-[11px] font-semibold text-[#3b3631]">{t('Profile')}</span>
-                </Link>
               </div>
             </section>
 
@@ -628,50 +561,6 @@ export default function HomePage() {
             >
               {t('Close')}
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* View Map Modal */}
-      {showMapModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-          role="dialog"
-          onClick={() => setShowMapModal(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl border border-[#ebe5de] bg-white p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#f0ece7] pb-3">
-              <div className="flex items-center gap-2">
-                <MapPin size={18} className="text-[#ea580c]" />
-                <h3 className="text-sm font-bold text-[#282521]">{t('Ward Jurisdiction Map')}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowMapModal(false)}
-                className="grid size-7 place-items-center rounded-full text-[#7a746d] hover:bg-[#f5f2ed]"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="mt-3 rounded-xl bg-[#fff6ee] p-4 text-center border border-[#fed7aa]">
-              <div className="mb-2 grid size-12 mx-auto place-items-center rounded-2xl bg-[#ea580c] text-white">
-                <MapPin size={24} />
-              </div>
-              <p className="font-bold text-[#282521]">{t('Ward 08 · Shankar Nagar / Riverside')}</p>
-              <p className="mt-1 text-xs text-[#79736d]">
-                {t('Booth PS-104 (Govt. Senior Secondary School) covers 1,250 registered electors.')}
-              </p>
-            </div>
-            <Link
-              href="/search"
-              onClick={() => setShowMapModal(false)}
-              className="mt-4 block w-full rounded-xl bg-[#ea580c] py-2 text-center text-xs font-semibold text-white hover:bg-[#d94e04]"
-            >
-              {t('Open Voter List for this Ward')}
-            </Link>
           </div>
         </div>
       )}

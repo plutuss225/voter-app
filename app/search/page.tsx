@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import BottomNav from '@/components/BottomNav'
 import {
@@ -100,15 +101,24 @@ function getStatusColorDotClass(voter: ExecutiveVoter): string | null {
 
 export default function SearchPage() {
   const { t } = useLanguage()
+  const router = useRouter()
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [requestedWard, setRequestedWard] = useState<{
+    wardNo: string | null
+    wardName: string | null
+  } | null>(null)
 
   useEffect(() => {
-    const initialQuery = new URLSearchParams(window.location.search).get('q')?.trim()
+    const searchParams = new URLSearchParams(window.location.search)
+    const initialQuery = searchParams.get('q')?.trim()
     if (initialQuery) {
       setQuery(initialQuery)
       setDebouncedQuery(initialQuery)
     }
+    const wardNo = searchParams.get('wardNo')
+    const wardName = searchParams.get('wardName')
+    if (wardNo || wardName) setRequestedWard({ wardNo, wardName })
   }, [])
   const [selectedWardName, setSelectedWardName] = useState('')
   const [wardOpen, setWardOpen] = useState(false)
@@ -133,6 +143,18 @@ export default function SearchPage() {
       })
       .filter((ward) => Boolean(ward.resolvedWardName))
   }, [partyQuery.data?.wards])
+
+  useEffect(() => {
+    if (!requestedWard || assignedWards.length === 0) return
+
+    const ward = assignedWards.find((item) =>
+      requestedWard.wardNo
+        ? String(item.wardNo ?? '').trim() === requestedWard.wardNo
+        : item.resolvedWardName === requestedWard.wardName,
+    )
+    if (ward) setSelectedWardName(ward.resolvedWardName)
+    setRequestedWard(null)
+  }, [assignedWards, requestedWard])
 
   const activeWardName = useMemo(() => {
     if (
@@ -265,6 +287,19 @@ export default function SearchPage() {
                       type="button"
                       onClick={() => {
                         setSelectedWardName(item.resolvedWardName)
+                        const searchParams = new URLSearchParams(window.location.search)
+                        const wardNo = String(item.wardNo ?? '').trim()
+                        if (wardNo) {
+                          searchParams.set('wardNo', wardNo)
+                          searchParams.delete('wardName')
+                        } else {
+                          searchParams.delete('wardNo')
+                          searchParams.set('wardName', item.resolvedWardName)
+                        }
+                        const queryString = searchParams.toString()
+                        router.replace(queryString ? `/search?${queryString}` : '/search', {
+                          scroll: false,
+                        })
                         setWardOpen(false)
                       }}
                       className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm hover:bg-orange-50 ${
