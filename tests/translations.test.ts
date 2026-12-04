@@ -11,6 +11,7 @@ describe('translate', () => {
   it('returns the Marathi translation when language is mr', () => {
     assert.equal(translate('Home', 'mr'), 'मुख्यपृष्ठ')
     assert.equal(translate('Search voters', 'mr'), 'मतदार शोधा')
+    assert.equal(translate('Shivsena', 'mr'), 'शिवसेना')
   })
 
   it('falls back to the original key when no translation exists', () => {
