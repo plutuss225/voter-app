@@ -1,4 +1,5 @@
 export const fieldExecutiveTokenStorageKey = 'field-executive-token'
+export const appLanguageStorageKey = 'app-language'
 
 export function getBackendUrl(path: string): string {
   const baseUrl = (
@@ -13,9 +14,18 @@ export function getStoredAuthToken(): string | null {
   return window.localStorage.getItem(fieldExecutiveTokenStorageKey)
 }
 
+export function getStoredLanguage(): 'en' | 'mr' {
+  if (typeof window === 'undefined') return 'en'
+  const lang = window.localStorage.getItem(appLanguageStorageKey)
+  return lang === 'mr' ? 'mr' : 'en'
+}
+
 export function getAuthHeaders(extra?: Record<string, string>): Record<string, string> {
   const token = getStoredAuthToken()
+  const lang = getStoredLanguage()
   return {
+    'x-lang': lang,
+    'Accept-Language': lang,
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...extra,
   }

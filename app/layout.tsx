@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from 'next'
 import { LanguageProvider } from '@/components/LanguageProvider'
 import { PwaRegister } from '@/components/PwaRegister'
 import { QueryProvider } from '@/components/QueryProvider'
+import { VoterCardScanner } from '@/components/VoterCardScanner'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -52,6 +53,7 @@ export default function RootLayout({
         <QueryProvider>
           <LanguageProvider>
             {children}
+            <VoterCardScanner />
             <PwaRegister />
             {process.env.NODE_ENV === 'production' && <Analytics />}
           </LanguageProvider>

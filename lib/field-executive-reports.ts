@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { getBackendUrl } from '@/lib/api-client'
+import { getBackendUrl, getStoredLanguage } from '@/lib/api-client'
 import { fieldExecutiveTokenStorageKey } from '@/lib/field-executive-party'
 
 export interface ExecutiveWardReportStats {
@@ -101,6 +101,7 @@ export async function fetchExecutiveReportStats(
     const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
+      headers['x-lang'] = getStoredLanguage()
     }
   }
 
@@ -228,6 +229,7 @@ export async function fetchExecutiveVisitsTrend(
     const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
+      headers['x-lang'] = getStoredLanguage()
     }
   }
 
@@ -340,6 +342,7 @@ export async function fetchExecutiveWardProgress(
     const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
+      headers['x-lang'] = getStoredLanguage()
     }
   }
 
@@ -495,6 +498,7 @@ export async function fetchExecutiveVoterCounts(
     const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
     if (token) {
       headers.Authorization = `Bearer ${token}`
+      headers['x-lang'] = getStoredLanguage()
     }
   }
 

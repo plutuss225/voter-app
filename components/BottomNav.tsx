@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { Home, FileText, Search, HelpCircle, User } from 'lucide-react'
-import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
+import { useLanguage } from '@/components/LanguageProvider'
 
 export interface BottomNavProps {
   currentTab?: 'home' | 'report' | 'search' | 'help' | 'profile'
@@ -16,7 +16,7 @@ export default function BottomNav({ currentTab = 'home' }: BottomNavProps) {
       aria-label={t('Mobile navigation bar')}
       className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#f0ece7] bg-white/95 px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-1 backdrop-blur-md shadow-[0_-8px_24px_rgba(40,30,20,0.08)] md:hidden"
     >
-      <LanguageSwitcher className="absolute -top-9 right-3 shadow-sm" />
+      {/* Mobile Bottom Navigation Bar */}
       <div className="relative mx-auto flex h-14 max-w-md items-center justify-between px-2">
         {/* 1. Home Page Link */}
         <Link
