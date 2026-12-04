@@ -98,7 +98,7 @@ export default function HomePage() {
               >
                 <Link
                   href="/"
-                  aria-label="Janta Vikas Party"
+                  aria-label={t('Shivsena')}
                   className="flex min-w-0 items-center gap-2 rounded-xl py-1 pl-1 pr-2"
                 >
                   <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#fff0e6] text-[#ea580c]">
@@ -121,7 +121,7 @@ export default function HomePage() {
                     </svg>
                   </span>
                   <span className="truncate text-sm font-bold leading-tight text-[#282521]">
-                    Janta Vikas Party
+                    {t('Shivsena')}
                   </span>
                 </Link>
 

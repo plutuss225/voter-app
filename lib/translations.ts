@@ -15,6 +15,7 @@ const marathiTranslations: Record<string, string> = {
   'View notifications': 'सूचना पहा',
   'Open Notifications (1 new)': 'सूचना उघडा (१ नवीन)',
   'BJP Campaign Dashboard': 'भाजप मोहीम डॅशबोर्ड',
+  Shivsena: 'शिवसेना',
   "Today's campaign plan": 'आजच्या मोहिमेचे नियोजन',
   'Quick campaign actions': 'मोहिमेच्या जलद कृती',
   'Pimpri-Chinchwad': 'पिंपरी-चिंचवड',
