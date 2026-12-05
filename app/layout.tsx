@@ -1,6 +1,7 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { LanguageProvider } from '@/components/LanguageProvider'
+import { PwaInstallPrompt } from '@/components/PwaInstallPrompt'
 import { PwaRegister } from '@/components/PwaRegister'
 import { QueryProvider } from '@/components/QueryProvider'
 import { SplashScreen } from '@/components/SplashScreen'
@@ -55,6 +56,7 @@ export default function RootLayout({
           <LanguageProvider>
             {children}
             <SplashScreen />
+            <PwaInstallPrompt />
             <PwaRegister />
             {process.env.NODE_ENV === 'production' && <Analytics />}
           </LanguageProvider>
