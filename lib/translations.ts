@@ -156,6 +156,9 @@ const marathiTranslations: Record<string, string> = {
   'Number of Voters': 'मतदारांची संख्या',
   'Voters in selected ward': 'निवडलेल्या प्रभागातील मतदार',
   'No voter records found for this ward.': 'या प्रभागासाठी मतदारांची नोंद आढळली नाही.',
+  'Voters': 'मतदार',
+  'Loading voter count...': 'मतदार संख्या लोड होत आहे...',
+  'Voter count unavailable.': 'मतदार संख्या उपलब्ध नाही.',
   '{count} voters have no recognized status color and are not included.':
     '{count} मतदारांचा स्थितीचा रंग ओळखता आला नाही, त्यामुळे त्यांची मोजणी केलेली नाही.',
   'Visit figures are demo data and are not filtered by ward.':
@@ -164,9 +167,6 @@ const marathiTranslations: Record<string, string> = {
   Supports: 'समर्थन',
   "Today's Plan": 'आजचे नियोजन',
   'View All': 'सर्व पहा',
-  'Ward - A, Shankar Nagar': 'प्रभाग - A, शंकर नगर',
-  '50 Voters': '५० मतदार',
-  '2.5 km away': '२.५ किमी दूर',
   'Start Visit': 'भेट सुरू करा',
   'Quick Actions': 'जलद कृती',
   'View Map': 'नकाशा पहा',

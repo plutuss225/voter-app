@@ -48,11 +48,21 @@ export default function HomePage() {
     const wardName = ward.wardName?.trim() || (wardNo ? `Ward ${wardNo}` : '')
     if (!wardNo && !wardName) return []
 
+    const wardContext = [
+      ward.pollingBooth?.trim(),
+      ward.constituency?.trim(),
+      ward.city?.trim(),
+    ]
+      .filter((value): value is string => Boolean(value))
+      .join(' · ')
+
     return [{
       value: String(ward.id ?? `${wardNo}::${wardName}`),
       label: wardName,
       wardNo,
       wardName,
+      voterCount: ward.voterCount,
+      context: wardContext,
     }]
   })
   const selectedWardOption =
@@ -64,6 +74,8 @@ export default function HomePage() {
     }),
   )
   const wardVoterStatus = wardVoterStatusQuery.data
+  const planVoterCount =
+    wardVoterStatus?.totalVoters ?? selectedWardOption?.voterCount
   const totalVotersCount = voterCountsData?.totalVotersCount
   const visitedVotersCount = voterCountsData?.visitedVotersCount
   const supportsPercent = voterCountsData?.supportsPercent
@@ -225,29 +237,61 @@ export default function HomePage() {
 
                 {/* Card Content */}
                 <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <MapPin size={16} className="shrink-0 text-[#ea580c]" />
-                      <p className="text-xs font-bold text-[#282521] sm:text-sm">
-                        {t('Ward - A, Shankar Nagar')}
-                      </p>
+                  {partyQuery.isPending ? (
+                    <p role="status" className="text-xs text-[#7a746d]">
+                      {t('Loading assigned party and wards...')}
+                    </p>
+                  ) : partyQuery.isError ? (
+                    <p role="alert" className="text-xs text-rose-700">
+                      {partyQuery.error.message}
+                    </p>
+                  ) : !selectedWardOption ? (
+                    <p className="text-xs text-[#7a746d]">
+                      {t('No wards are assigned to this account.')}
+                    </p>
+                  ) : (
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <MapPin size={16} className="shrink-0 text-[#ea580c]" />
+                        <p className="truncate text-xs font-bold text-[#282521] sm:text-sm">
+                          {selectedWardOption.label}
+                        </p>
+                      </div>
+                      <div className="mt-1 flex min-w-0 items-center gap-2 pl-5 text-[11px] text-[#7a746d]">
+                        <Users size={12} className="shrink-0" />
+                        {planVoterCount !== null && planVoterCount !== undefined ? (
+                          <span className="shrink-0">
+                            {formatCount(planVoterCount)} {t('Voters')}
+                          </span>
+                        ) : wardVoterStatusQuery.isPending ? (
+                          <span>{t('Loading voter count...')}</span>
+                        ) : wardVoterStatusQuery.isError ? (
+                          <span role="alert" className="truncate text-rose-700">
+                            {wardVoterStatusQuery.error.message}
+                          </span>
+                        ) : (
+                          <span>{t('Voter count unavailable.')}</span>
+                        )}
+                        {selectedWardOption.context && (
+                          <>
+                            <span aria-hidden="true">•</span>
+                            <span className="truncate">{selectedWardOption.context}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div className="mt-1 flex items-center gap-2 pl-5 text-[11px] text-[#7a746d]">
-                      <Users size={12} />
-                      <span>{t('50 Voters')}</span>
-                      <span>•</span>
-                      <span>{t('2.5 km away')}</span>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Start Visit CTA Button */}
-                  <Link
-                    href="/search"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f27b32] to-[#ea580c] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:from-[#e56d25] hover:to-[#da4e04]"
-                  >
-                    <Send size={13} />
-                    <span>{t('Start Visit')}</span>
-                  </Link>
+                  {selectedWardOption && !partyQuery.isPending && !partyQuery.isError && (
+                    <Link
+                      href="/search"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f27b32] to-[#ea580c] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:from-[#e56d25] hover:to-[#da4e04]"
+                    >
+                      <Send size={13} />
+                      <span>{t('Start Visit')}</span>
+                    </Link>
+                  )}
                 </div>
               </div>
             </section>

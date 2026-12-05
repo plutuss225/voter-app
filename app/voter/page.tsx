@@ -171,7 +171,7 @@ export default function VoterHomePage() {
           <div
             role="group"
             aria-label={t('Event filters')}
-            className="mb-4 inline-grid grid-cols-2 rounded-full bg-[#f0eff3] p-1"
+            className="mb-4 grid w-full grid-cols-2 rounded-full bg-[#f0eff3] p-1"
           >
             <button
               type="button"
