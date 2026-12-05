@@ -21,6 +21,7 @@ import {
   FieldExecutivePartyError,
   fieldExecutivePartyQueryOptions,
 } from '@/lib/field-executive-party'
+import { fieldExecutiveWardProgressQueryOptions } from '@/lib/field-executive-reports'
 import {
   fieldExecutiveVotersInfiniteQueryOptions,
   FieldExecutiveVotersError,
@@ -152,6 +153,7 @@ export default function SearchPage() {
   const [wardOpen, setWardOpen] = useState(false)
   const [ageFilter, setAgeFilter] = useState<'all' | '18-25' | '26-40' | '41-60' | '60+'>('all')
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female' | 'other'>('all')
+  const [areaFilter, setAreaFilter] = useState<string>('all')
   const [sortOrder, setSortOrder] = useState<'default' | 'az' | 'za'>('default')
   const searchInputRef = useRef<HTMLInputElement>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
@@ -210,6 +212,18 @@ export default function SearchPage() {
     [assignedWards, activeWardName],
   )
 
+  const wardProgressQuery = useQuery(
+    fieldExecutiveWardProgressQueryOptions({
+      wardNo:
+        activeWard?.wardNo !== undefined &&
+        activeWard?.wardNo !== null &&
+        String(activeWard.wardNo).trim() !== ''
+          ? String(activeWard.wardNo).trim()
+          : undefined,
+      wardName: activeWardName,
+    }),
+  )
+
   const votersQuery = useInfiniteQuery(
     fieldExecutiveVotersInfiniteQueryOptions({
       wardNo:
@@ -219,7 +233,7 @@ export default function SearchPage() {
           ? String(activeWard.wardNo).trim()
           : undefined,
       wardName: activeWardName,
-      search: debouncedQuery,
+      search: debouncedQuery || (areaFilter !== 'all' ? areaFilter : ''),
     }),
   )
 
@@ -253,6 +267,11 @@ export default function SearchPage() {
         if (genderFilter === 'other' && (g === 'male' || g === 'm' || g === 'female' || g === 'f' || g === 'पुरुष' || g === 'स्त्री' || g === 'महिला' || !g)) return false
       }
 
+      if (areaFilter !== 'all') {
+        const area = (voter.villageLocal ?? voter.family?.addressLine ?? '').trim()
+        if (!area.includes(areaFilter)) return false
+      }
+
       return true
     })
 
@@ -263,7 +282,40 @@ export default function SearchPage() {
     }
 
     return filtered
-  }, [votersQuery.data?.pages, ageFilter, genderFilter, sortOrder])
+  }, [votersQuery.data?.pages, ageFilter, genderFilter, areaFilter, sortOrder])
+
+const DEFAULT_VILLAGE_LOCAL_AREAS = [
+  'आकुर्डी',
+  'काळेवाडी',
+  'कासारवाडी',
+  'खराळवाडी',
+  'चिंचवड',
+  'चिंचवडगाव',
+  'निगडी',
+  'पिंपरी',
+  'पिंपरी कँप',
+  'पिंपरी वाघेरे',
+  'पिंपळे गुरव',
+  'पिंपळेसौदागर',
+  'प्रेमलोक पार्क दळवीनगर',
+  'भोसरी',
+  'वाल्हेकरवाडी',
+  'विजयनगर काळेवाडी',
+  'शाहु नगर',
+  'संत तुकाराम नगर',
+  'संभाजी नगर',
+] as const
+
+  const areaOptions = useMemo(() => {
+    const areas = new Set<string>(DEFAULT_VILLAGE_LOCAL_AREAS)
+    for (const page of votersQuery.data?.pages ?? []) {
+      for (const voter of page.data) {
+        const area = (voter.villageLocal ?? voter.family?.addressLine ?? '').trim()
+        if (area) areas.add(area)
+      }
+    }
+    return Array.from(areas).sort((a, b) => a.localeCompare(b))
+  }, [votersQuery.data?.pages])
 
   const { hasNextPage, isFetchingNextPage, isFetching, fetchNextPage } = votersQuery
 
@@ -445,6 +497,19 @@ export default function SearchPage() {
               <option value="male">{t('Male')}</option>
               <option value="female">{t('Female')}</option>
               <option value="other">{t('Other')}</option>
+            </select>
+            <select
+              aria-label={t('Filter by area')}
+              value={areaFilter}
+              onChange={(e) => setAreaFilter(e.target.value)}
+              className="h-9 max-w-[180px] rounded-xl border border-[#e7e2dc] bg-white px-3 text-xs font-medium text-[#282521] outline-none focus:border-[#d95424]"
+            >
+              <option value="all">{t('All Areas')}</option>
+              {areaOptions.map((area) => (
+                <option key={area} value={area}>
+                  {area}
+                </option>
+              ))}
             </select>
             <select
               aria-label={t('Sort voters')}
