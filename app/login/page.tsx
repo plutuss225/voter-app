@@ -4,9 +4,10 @@ import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMutation } from '@tanstack/react-query'
-import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, Loader2, LockKeyhole, UserRound } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
-import { fieldExecutiveTokenStorageKey, getBackendUrl } from '@/lib/api-client'
+import { fieldExecutiveTokenStorageKey, getBackendUrl, voterTokenStorageKey } from '@/lib/api-client'
+import { loginVoter } from '@/lib/voter-auth'
 
 interface FieldExecutiveSignin {
   identifier: string
@@ -64,20 +65,43 @@ async function signInFieldExecutive(credentials: FieldExecutiveSignin): Promise<
 
 export default function LoginPage() {
   const router = useRouter()
+  const [loginType, setLoginType] = useState<'field-executive' | 'voter'>('voter')
   const [showPassword, setShowPassword] = useState(false)
   const [notice, setNotice] = useState('')
   const { t } = useLanguage()
   const signinMutation = useMutation({ mutationFn: signInFieldExecutive })
+  const voterSigninMutation = useMutation({ mutationFn: loginVoter })
 
   useEffect(() => {
     if (!signinMutation.isSuccess) return
 
+    window.localStorage.removeItem(voterTokenStorageKey)
     const redirectTimeout = window.setTimeout(() => router.replace('/'), 700)
     return () => window.clearTimeout(redirectTimeout)
   }, [router, signinMutation.isSuccess])
 
+  useEffect(() => {
+    if (!voterSigninMutation.isSuccess) return
+
+    window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+    const redirectTimeout = window.setTimeout(() => router.replace('/voter'), 700)
+    return () => window.clearTimeout(redirectTimeout)
+  }, [router, voterSigninMutation.isSuccess])
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (loginType === 'voter') {
+      const voterId = String(new FormData(event.currentTarget).get('voterId') ?? '').trim()
+      if (!voterId) {
+        setNotice('Enter your Voter ID')
+        return
+      }
+
+      setNotice('')
+      voterSigninMutation.mutate(voterId)
+      return
+    }
+
     const formData = new FormData(event.currentTarget)
     const identifier = String(formData.get('identifier') ?? '').trim()
     const password = String(formData.get('password') ?? '')
@@ -160,95 +184,161 @@ export default function LoginPage() {
           <p className="mt-0.5 text-[12px] text-[#6b7280]">{t('Please sign in to continue')}</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-[clamp(4px,1dvh,8px)] w-full">
-          <label htmlFor="identifier" className="sr-only">
-            {t('Phone Number / Email Address')}
-          </label>
-          <div className="relative">
-            <UserRound
-              size={17}
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7280]"
-            />
-            <input
-              id="identifier"
-              name="identifier"
-              type="text"
-              autoComplete="username"
-              required
-              placeholder={t('Phone Number / Email Address')}
-              onChange={() => {
-                setNotice('')
-                signinMutation.reset()
-              }}
-              className="h-[clamp(32px,5.3dvh,44px)] w-full rounded-full border border-transparent bg-[#f0eff3] pl-10 pr-4 text-[12px] text-[#333] outline-none transition placeholder:text-[#656570] focus:border-[#ff7900] focus:ring-2 focus:ring-[#ff7900]/20"
-            />
-          </div>
-
-          <label htmlFor="password" className="sr-only">
-            {t('Password')}
-          </label>
-          <div className="relative mt-[clamp(5px,1.3dvh,10px)]">
-            <LockKeyhole
-              size={16}
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7280]"
-            />
-            <input
-              id="password"
-              name="password"
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="current-password"
-              required
-              placeholder={t('Password')}
-              onChange={() => {
-                setNotice('')
-                signinMutation.reset()
-              }}
-              className="h-[clamp(32px,5.3dvh,44px)] w-full rounded-full border border-transparent bg-[#f0eff3] pl-10 pr-11 text-[12px] text-[#333] outline-none transition placeholder:text-[#656570] focus:border-[#ff7900] focus:ring-2 focus:ring-[#ff7900]/20"
-            />
+        <div
+          role="group"
+          aria-label={t('Choose login type')}
+          className="mt-3 grid w-full grid-cols-2 rounded-full bg-[#f0eff3] p-1"
+        >
+          {([
+            ['voter', 'Voter'],
+            ['field-executive', 'Field Executive'],
+          ] as const).map(([type, label]) => (
             <button
+              key={type}
               type="button"
-              aria-label={showPassword ? t('Hide password') : t('Show password')}
-              aria-pressed={showPassword}
-              onClick={() => setShowPassword((visible) => !visible)}
-              className="absolute right-3 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-[#6b7280] transition hover:text-[#ff7900] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900]"
-            >
-              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-            </button>
-          </div>
-
-          <div className="mt-[clamp(10px,2.2dvh,18px)] flex items-center justify-between text-[10px]">
-            <label className="flex cursor-pointer items-center gap-1.5 font-medium text-[#222]">
-              <input
-                type="checkbox"
-                name="remember"
-                className="size-3 accent-[#ff7900]"
-              />
-              {t('Remember Me')}
-            </label>
-            <button
-              type="button"
+              aria-pressed={loginType === type}
               onClick={() => {
+                setLoginType(type)
+                setNotice('')
                 signinMutation.reset()
-                setNotice('Password reset is not available in this frontend-only demo.')
+                setShowPassword(false)
               }}
-              className="font-semibold text-[#f4511e] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900]"
+              className={`min-h-9 rounded-full px-3 text-[13px] font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900] ${
+                loginType === type
+                  ? 'bg-white text-[#f4511e] shadow-sm'
+                  : 'text-[#6b7280] hover:text-[#172033]'
+              }`}
             >
-              {t('Forgot Password?')}
+              {t(label)}
             </button>
-          </div>
+          ))}
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-[clamp(4px,1dvh,8px)] w-full">
+          {loginType === 'voter' ? (
+            <>
+              <label htmlFor="voter-id" className="sr-only">
+                {t('Voter ID')}
+              </label>
+              <div className="relative">
+                <UserRound
+                  size={17}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7280]"
+                />
+                <input
+                  id="voter-id"
+                  name="voterId"
+                  type="text"
+                  autoComplete="off"
+                  required
+                  placeholder={t('Enter your Voter ID')}
+                  onChange={() => setNotice('')}
+                  className="h-[clamp(32px,5.3dvh,44px)] w-full rounded-full border border-transparent bg-[#f0eff3] pl-10 pr-4 text-[12px] text-[#333] outline-none transition placeholder:text-[#656570] focus:border-[#ff7900] focus:ring-2 focus:ring-[#ff7900]/20"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <label htmlFor="identifier" className="sr-only">
+                {t('Phone Number / Email Address')}
+              </label>
+              <div className="relative">
+                <UserRound
+                  size={17}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7280]"
+                />
+                <input
+                  id="identifier"
+                  name="identifier"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  placeholder={t('Phone Number / Email Address')}
+                  onChange={() => {
+                    setNotice('')
+                    signinMutation.reset()
+                  }}
+                  className="h-[clamp(32px,5.3dvh,44px)] w-full rounded-full border border-transparent bg-[#f0eff3] pl-10 pr-4 text-[12px] text-[#333] outline-none transition placeholder:text-[#656570] focus:border-[#ff7900] focus:ring-2 focus:ring-[#ff7900]/20"
+                />
+              </div>
+
+              <label htmlFor="password" className="sr-only">
+                {t('Password')}
+              </label>
+              <div className="relative mt-[clamp(5px,1.3dvh,10px)]">
+                <LockKeyhole
+                  size={16}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7280]"
+                />
+                <input
+                  id="password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  placeholder={t('Password')}
+                  onChange={() => {
+                    setNotice('')
+                    signinMutation.reset()
+                  }}
+                  className="h-[clamp(32px,5.3dvh,44px)] w-full rounded-full border border-transparent bg-[#f0eff3] pl-10 pr-11 text-[12px] text-[#333] outline-none transition placeholder:text-[#656570] focus:border-[#ff7900] focus:ring-2 focus:ring-[#ff7900]/20"
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? t('Hide password') : t('Show password')}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  className="absolute right-3 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-[#6b7280] transition hover:text-[#ff7900] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900]"
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+
+              <div className="mt-[clamp(10px,2.2dvh,18px)] flex items-center justify-between text-[10px]">
+                <label className="flex cursor-pointer items-center gap-1.5 font-medium text-[#222]">
+                  <input
+                    type="checkbox"
+                    name="remember"
+                    className="size-3 accent-[#ff7900]"
+                  />
+                  {t('Remember Me')}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    signinMutation.reset()
+                    setNotice('Password reset is not available in this frontend-only demo.')
+                  }}
+                  className="font-semibold text-[#f4511e] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900]"
+                >
+                  {t('Forgot Password?')}
+                </button>
+              </div>
+            </>
+          )}
 
           <button
             type="submit"
-            disabled={signinMutation.isPending}
+            disabled={signinMutation.isPending || voterSigninMutation.isPending}
             className="mt-[clamp(12px,3.2dvh,26px)] flex h-[clamp(30px,5.5dvh,44px)] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff7900] to-[#f45b00] text-[13px] font-bold text-white shadow-[0_4px_10px_rgba(244,91,0,0.22)] transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {signinMutation.isPending ? t('Logging in...') : t('Login')}
-            {!signinMutation.isPending && <ArrowRight size={15} aria-hidden="true" />}
+            {signinMutation.isPending || voterSigninMutation.isPending ? (
+              <>
+                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                <span>{t('Logging in...')}</span>
+              </>
+            ) : (
+              <>
+                <span>{t('Login')}</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </>
+            )}
           </button>
 
-          {signinMutation.isSuccess && (
+          {loginType === 'field-executive' && signinMutation.isSuccess && (
             <p
               role="status"
               className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs text-emerald-800"
@@ -257,7 +347,7 @@ export default function LoginPage() {
             </p>
           )}
 
-          {signinMutation.isError && (
+          {loginType === 'field-executive' && signinMutation.isError && (
             <p
               role="alert"
               className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-center text-xs text-rose-800"
@@ -277,13 +367,19 @@ export default function LoginPage() {
           )}
         </form>
         <p className="mt-4 text-center text-[11px] text-[#6b7280]">
-          {t('Need a Field Executive account?')}{' '}
-          <Link
-            href="/signup"
-            className="font-semibold text-[#f4511e] hover:underline"
-          >
-            {t('Sign up')}
-          </Link>
+          {loginType === 'field-executive' ? (
+            <>
+              {t('Need a Field Executive account?')}{' '}
+              <Link
+                href="/signup"
+                className="font-semibold text-[#f4511e] hover:underline"
+              >
+                {t('Sign up')}
+              </Link>
+            </>
+          ) : (
+            t('Voter home is a preview; Voter ID verification is not connected yet.')
+          )}
         </p>
       </section>
 

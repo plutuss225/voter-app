@@ -1,4 +1,4 @@
-const CACHE_NAME = 'voter-app-v2'
+const CACHE_NAME = 'voter-app-v3'
 const APP_SHELL = ['/', '/login', '/search', '/report', '/profile', '/help']
 
 self.addEventListener('install', (event) => {

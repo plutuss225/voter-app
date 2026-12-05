@@ -42,6 +42,51 @@ const marathiTranslations: Record<string, string> = {
   'Welcome Back!': 'पुन्हा स्वागत आहे!',
   'Please sign in to continue': 'पुढे सुरू ठेवण्यासाठी लॉग इन करा',
   'Field Executive': 'फील्ड एक्झिक्युटिव्ह',
+  'Choose login type': 'लॉग इनचा प्रकार निवडा',
+  'Enter your Voter ID': 'तुमचा मतदार ID प्रविष्ट करा',
+  'Voter home is a preview; Voter ID verification is not connected yet.':
+    'मतदार मुख्यपृष्ठ पूर्वावलोकन आहे; मतदार ID पडताळणी अद्याप जोडलेली नाही.',
+  Events: 'कार्यक्रम',
+  'Upcoming Events': 'आगामी कार्यक्रम',
+  'Visited Events': 'भेट दिलेले कार्यक्रम',
+  'Event filters': 'कार्यक्रम फिल्टर',
+  'Browse upcoming events or view the ones you have visited.':
+    'आगामी कार्यक्रम पहा किंवा तुम्ही भेट दिलेले कार्यक्रम पाहा.',
+  'You have not marked any events as visited yet.':
+    'तुम्ही अद्याप कोणताही कार्यक्रम भेट दिल्याचे चिन्हांकित केलेले नाही.',
+  'There are no upcoming events right now.': 'सध्या कोणतेही आगामी कार्यक्रम नाहीत.',
+  'New community events are available to explore.':
+    'पाहण्यासाठी नवीन सामुदायिक कार्यक्रम उपलब्ध आहेत.',
+  'Stay informed about upcoming events in Pimpri-Chinchwad':
+    'पिंपरी-चिंचवडमधील आगामी कार्यक्रमांची माहिती मिळवा',
+  Sports: 'क्रीडा',
+  Health: 'आरोग्य',
+  Social: 'सामाजिक',
+  Cultural: 'सांस्कृतिक',
+  'PCMC Olympiad – Badminton': 'PCMC ऑलिम्पियाड – बॅडमिंटन',
+  'Mega Blood Donation Camp': 'मेगा रक्तदान शिबिर',
+  'Swachh PCMC Abhiyan': 'स्वच्छ PCMC अभियान',
+  'Yuva Sanskritik Mahotsav': 'युवा सांस्कृतिक महोत्सव',
+  'PCMC Sports Complex, Nigdi': 'PCMC क्रीडा संकुल, निगडी',
+  'Yashwantrao Chavan Auditorium': 'यशवंतराव चव्हाण सभागृह',
+  'Thergaon Chowk': 'थेरगाव चौक',
+  'Morwadi Ground': 'मोर्वाडी मैदान',
+  '9:00 AM – 5:00 PM': 'सकाळी ९:०० – संध्याकाळी ५:००',
+  '9:00 AM – 3:00 PM': 'सकाळी ९:०० – दुपारी ३:००',
+  '7:00 AM – 9:00 AM': 'सकाळी ७:०० – ९:००',
+  '6:00 PM – 10:00 PM': 'संध्याकाळी ६:०० – रात्री १०:००',
+  'Join local players for a friendly community badminton tournament.':
+    'स्थानिक खेळाडूंसोबत मैत्रीपूर्ण बॅडमिंटन स्पर्धेत सहभागी व्हा.',
+  'Take part in a community blood donation drive and help save lives.':
+    'रक्तदान शिबिरात सहभागी होऊन जीव वाचवण्यास मदत करा.',
+  'Join neighbors for a morning clean-up and community care drive.':
+    'सकाळच्या स्वच्छता मोहिमेत शेजाऱ्यांसोबत सहभागी व्हा.',
+  'Enjoy an evening of performances celebrating local arts and culture.':
+    'स्थानिक कला आणि संस्कृतीचा उत्सव साजऱ्या करणाऱ्या कार्यक्रमांचा आनंद घ्या.',
+  Dec: 'डिसेंबर',
+  'View Details': 'तपशील पहा',
+  'Close event details': 'कार्यक्रमाचे तपशील बंद करा',
+  'Mark as Visited': 'भेट दिल्याचे चिन्हांकित करा',
   'Field Executive Profile': 'फील्ड एक्झिक्युटिव्ह प्रोफाइल',
   'Loading your Field Executive profile...': 'फील्ड एक्झिक्युटिव्ह प्रोफाइल लोड होत आहे...',
   'Welcome,': 'स्वागत आहे,',
@@ -111,6 +156,9 @@ const marathiTranslations: Record<string, string> = {
   'Number of Voters': 'मतदारांची संख्या',
   'Voters in selected ward': 'निवडलेल्या प्रभागातील मतदार',
   'No voter records found for this ward.': 'या प्रभागासाठी मतदारांची नोंद आढळली नाही.',
+  'Voters': 'मतदार',
+  'Loading voter count...': 'मतदार संख्या लोड होत आहे...',
+  'Voter count unavailable.': 'मतदार संख्या उपलब्ध नाही.',
   '{count} voters have no recognized status color and are not included.':
     '{count} मतदारांचा स्थितीचा रंग ओळखता आला नाही, त्यामुळे त्यांची मोजणी केलेली नाही.',
   'Visit figures are demo data and are not filtered by ward.':
@@ -119,9 +167,6 @@ const marathiTranslations: Record<string, string> = {
   Supports: 'समर्थन',
   "Today's Plan": 'आजचे नियोजन',
   'View All': 'सर्व पहा',
-  'Ward - A, Shankar Nagar': 'प्रभाग - A, शंकर नगर',
-  '50 Voters': '५० मतदार',
-  '2.5 km away': '२.५ किमी दूर',
   'Start Visit': 'भेट सुरू करा',
   'Quick Actions': 'जलद कृती',
   'View Map': 'नकाशा पहा',
