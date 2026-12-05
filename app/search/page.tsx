@@ -233,7 +233,8 @@ export default function SearchPage() {
           ? String(activeWard.wardNo).trim()
           : undefined,
       wardName: activeWardName,
-      search: debouncedQuery || (areaFilter !== 'all' ? areaFilter : ''),
+      search: debouncedQuery,
+      area: areaFilter !== 'all' ? areaFilter : undefined,
     }),
   )
 
@@ -265,11 +266,6 @@ export default function SearchPage() {
         if (genderFilter === 'male' && g !== 'male' && g !== 'm' && g !== 'पुरुष') return false
         if (genderFilter === 'female' && g !== 'female' && g !== 'f' && g !== 'स्त्री' && g !== 'महिला') return false
         if (genderFilter === 'other' && (g === 'male' || g === 'm' || g === 'female' || g === 'f' || g === 'पुरुष' || g === 'स्त्री' || g === 'महिला' || !g)) return false
-      }
-
-      if (areaFilter !== 'all') {
-        const area = (voter.villageLocal ?? voter.family?.addressLine ?? '').trim()
-        if (!area.includes(areaFilter)) return false
       }
 
       return true

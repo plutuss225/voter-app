@@ -85,6 +85,7 @@ export interface FetchExecutiveVotersFilters {
   search?: string
   status?: string
   colorCode?: string
+  area?: string
 }
 
 export interface ExecutiveVoterPageParam {
@@ -266,6 +267,9 @@ export async function fetchExecutiveVotersPage(
   if (filters.colorCode?.trim()) {
     params.set('colorCode', filters.colorCode.trim())
   }
+  if (filters.area?.trim()) {
+    params.set('area', filters.area.trim())
+  }
   params.set('lang', getStoredLanguage())
 
   const headers: HeadersInit = {}
@@ -358,6 +362,7 @@ export function fieldExecutiveVotersInfiniteQueryOptions(
     search: filters.search?.trim() || '',
     status: filters.status?.trim() || '',
     colorCode: filters.colorCode?.trim() || '',
+    area: filters.area?.trim() || '',
   }
 
   return infiniteQueryOptions({
