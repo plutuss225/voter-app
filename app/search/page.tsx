@@ -26,7 +26,7 @@ import {
   FieldExecutiveVotersError,
   type ExecutiveVoter,
 } from '@/lib/field-executive-voters'
-import { primaryStatusColors } from '@/lib/voter-status'
+import { primaryStatusColors, statusColors } from '@/lib/voter-status'
 
 const AVATAR_TONES = ['peach', 'lavender', 'mint', 'blue', 'yellow', 'rose'] as const
 
@@ -94,9 +94,37 @@ function getAvatarTone(voter: ExecutiveVoter): (typeof AVATAR_TONES)[number] {
 }
 
 function getStatusColorDotClass(voter: ExecutiveVoter): string | null {
+  const normalizeColorId = (value: string | null | undefined) => {
+    const normalized = value?.trim().toLowerCase()
+    return normalized === 'chocolate' ? 'chocolaty' : normalized
+  }
+  const apiColorId = normalizeColorId(voter.colorCode)
+  const apiColor = statusColors.find((item) => item.id === apiColorId)
+  if (apiColor) return apiColor.dotClass
+
+  const apiStatusColor = statusColors.find(
+    (item) => item.id === voter.status?.trim().toLowerCase(),
+  )
+  if (apiStatusColor) return apiStatusColor.dotClass
+
+  if (typeof window !== 'undefined' && voter.id !== undefined && voter.id !== null) {
+    const savedStatusColorId = normalizeColorId(
+      window.localStorage.getItem(`voter_status_${voter.id}`),
+    )
+    const savedAdditionalColorId = normalizeColorId(
+      window.localStorage.getItem(`voter_additional_status_${voter.id}`),
+    )
+    const savedColor =
+      statusColors.find((item) => item.id === savedStatusColorId) ??
+      statusColors.find((item) => item.id === savedAdditionalColorId)
+    if (savedColor) return savedColor.dotClass
+  }
+
   const primaryColorId = resolvePrimaryStatusColorId(voter)
-  if (!primaryColorId) return null
-  return primaryStatusColors.find((item) => item.id === primaryColorId)?.dotClass ?? null
+  const primaryColor = primaryStatusColors.find((item) => item.id === primaryColorId)
+  if (primaryColor) return primaryColor.dotClass
+
+  return null
 }
 
 export default function SearchPage() {

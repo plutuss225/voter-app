@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
+import { ThemedDropdown } from '@/components/ThemedDropdown'
 import { VoterRecordStatusSelect } from '@/components/VoterRecordStatusSelect'
 import {
   fieldExecutiveVoterDetailQueryOptions,
@@ -43,7 +44,6 @@ import {
   type VoterRecordStatus,
 } from '@/lib/voter-record-status'
 import {
-  additionalStatusColors,
   primaryStatusColors,
   statusColors,
 } from '@/lib/voter-status'
@@ -93,6 +93,11 @@ function formatDate(value: string | null | undefined): string {
   return parsed.toLocaleDateString()
 }
 
+function getVoterRecordStatus(value: string | null | undefined): VoterRecordStatus {
+  const normalized = value?.trim().toLowerCase() ?? null
+  return isVoterRecordStatus(normalized) ? normalized : 'active'
+}
+
 export default function VoterDetailsPage() {
   const params = useParams()
   const router = useRouter()
@@ -107,8 +112,11 @@ export default function VoterDetailsPage() {
   const [activeTab, setActiveTab] = useState<'person' | 'family'>('person')
   const [recordStatus, setRecordStatus] = useState<VoterRecordStatus>('active')
   const [conditionFeedbackError, setConditionFeedbackError] = useState<string | null>(null)
-  const [selectedStatus, setSelectedStatus] = useState<string>('green')
-  const [selectedAdditionalStatus, setSelectedAdditionalStatus] = useState<string | null>(null)
+  const [familyConditionOverrides, setFamilyConditionOverrides] = useState<
+    Record<string, VoterRecordStatus>
+  >({})
+  const [familyConditionErrors, setFamilyConditionErrors] = useState<Record<string, string>>({})
+  const [selectedColorId, setSelectedColorId] = useState<string>('green')
   const [isStarred, setIsStarred] = useState<boolean>(false)
   const [statusDialogOpen, setStatusDialogOpen] = useState<boolean>(false)
   const [statusFeedbackError, setStatusFeedbackError] = useState<string | null>(null)
@@ -133,37 +141,19 @@ export default function VoterDetailsPage() {
   const statusMutation = useMutation({
     mutationFn: (variables: {
       colorId: string
-      primaryStatusColorId: string
-      isAdditional: boolean
-      previousPrimary: string
-      previousAdditional: string | null
+      previousColorId: string
     }) =>
-      updateVoterStatus(
-        voter?.id ?? rawId,
-        variables.colorId,
-        variables.primaryStatusColorId,
-      ),
+      updateVoterStatus(voter?.id ?? rawId, variables.colorId),
     onSuccess: (updated, variables) => {
       setStatusFeedbackError(null)
       if (typeof window !== 'undefined' && voter?.id) {
-        if (variables.isAdditional) {
-          window.localStorage.setItem(
-            `voter_additional_status_${voter.id}`,
-            variables.colorId,
-          )
-          window.localStorage.setItem(
-            `voter_status_${voter.id}`,
-            variables.previousPrimary,
-          )
-        } else {
-          window.localStorage.setItem(`voter_status_${voter.id}`, variables.colorId)
-        }
+        window.localStorage.setItem(`voter_status_${voter.id}`, variables.colorId)
+        window.localStorage.removeItem(`voter_additional_status_${voter.id}`)
       }
       syncVoterDetailCache(updated)
     },
     onError: (error, variables) => {
-      setSelectedStatus(variables.previousPrimary)
-      setSelectedAdditionalStatus(variables.previousAdditional)
+      setSelectedColorId(variables.previousColorId)
       setStatusFeedbackError(
         error instanceof Error ? error.message : 'Failed to update voter status.',
       )
@@ -224,14 +214,66 @@ export default function VoterDetailsPage() {
     },
   })
 
+  const familyConditionMutation = useMutation({
+    mutationFn: (variables: {
+      memberId: string | number
+      memberKey: string
+      nextCondition: VoterRecordStatus
+      previousCondition: VoterRecordStatus
+    }) => updateVoterCondition(variables.memberId, variables.nextCondition),
+    onSuccess: (updated, variables) => {
+      const normalized = updated.voterCondition?.trim().toLowerCase()
+      const confirmedCondition: VoterRecordStatus =
+        normalized === 'active' || normalized === 'shifted' || normalized === 'dead'
+          ? normalized
+          : variables.nextCondition
+
+      setFamilyConditionOverrides((current) => ({
+        ...current,
+        [variables.memberKey]: confirmedCondition,
+      }))
+      setFamilyConditionErrors((current) => {
+        const next = { ...current }
+        delete next[variables.memberKey]
+        return next
+      })
+
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(
+          `voter_record_status_${variables.memberKey}`,
+          confirmedCondition,
+        )
+      }
+
+      void queryClient.invalidateQueries({ queryKey: ['field-executive-voters'] })
+      void queryClient.invalidateQueries({ queryKey: ['field-executive-voter-detail'] })
+      void queryClient.invalidateQueries({ queryKey: ['field-executive-report-stats'] })
+      void queryClient.invalidateQueries({ queryKey: ['field-executive-visits-trend'] })
+      void queryClient.invalidateQueries({ queryKey: ['field-executive-ward-progress'] })
+      void queryClient.invalidateQueries({ queryKey: ['field-executive-voter-counts'] })
+    },
+    onError: (error, variables) => {
+      setFamilyConditionOverrides((current) => ({
+        ...current,
+        [variables.memberKey]: variables.previousCondition,
+      }))
+      setFamilyConditionErrors((current) => ({
+        ...current,
+        [variables.memberKey]:
+          error instanceof Error ? error.message : 'Failed to update voter condition.',
+      }))
+    },
+  })
+
   useEffect(() => {
     if (typeof window === 'undefined' || !voter?.id) return
 
     const voterKey = String(voter.id)
-    const apiColor =
-      voter.colorCode?.toLowerCase() === 'chocolate'
-        ? 'chocolaty'
-        : voter.colorCode?.toLowerCase()
+    const normalizeColorId = (value: string | null | undefined) => {
+      const normalized = value?.trim().toLowerCase()
+      return normalized === 'chocolate' ? 'chocolaty' : normalized
+    }
+    const apiColor = normalizeColorId(voter.colorCode)
     const apiStatus = voter.status?.trim().toLowerCase()
     const statusMappedPrimary =
       apiStatus === 'loyal' || apiStatus === 'green'
@@ -248,24 +290,21 @@ export default function VoterDetailsPage() {
             : apiStatus === 'other' || apiStatus === 'white'
               ? 'white'
               : undefined
-    const apiPrimaryColor =
-      statusMappedPrimary ?? primaryStatusColors.find((item) => item.id === apiColor)?.id
-    const apiAdditionalColor = additionalStatusColors.find((item) => item.id === apiColor)?.id
+    const apiSelectedColor =
+      statusColors.find((item) => item.id === apiColor)?.id ??
+      statusColors.find((item) => item.id === apiStatus)?.id
 
-    const savedStatus = window.localStorage.getItem(`voter_status_${voterKey}`)
-    const savedAdditionalStatus = window.localStorage.getItem(
+    const savedStatus = normalizeColorId(
+      window.localStorage.getItem(`voter_status_${voterKey}`),
+    )
+    const savedAdditionalStatus = normalizeColorId(window.localStorage.getItem(
       `voter_additional_status_${voterKey}`,
-    )
-    const savedPrimaryStatus = primaryStatusColors.find((item) => item.id === savedStatus)
-    const legacyAdditionalStatus = additionalStatusColors.find((item) => item.id === savedStatus)
+    ))
+    const savedColor =
+      statusColors.find((item) => item.id === savedStatus)?.id ??
+      statusColors.find((item) => item.id === savedAdditionalStatus)?.id
 
-    setSelectedStatus(apiPrimaryColor ?? savedPrimaryStatus?.id ?? 'green')
-    setSelectedAdditionalStatus(
-      apiAdditionalColor ??
-        additionalStatusColors.find((item) => item.id === savedAdditionalStatus)?.id ??
-        legacyAdditionalStatus?.id ??
-        null,
-    )
+    setSelectedColorId(apiSelectedColor ?? savedColor ?? statusMappedPrimary ?? 'green')
 
     if (voter.isVip !== null && voter.isVip !== undefined) {
       setIsStarred(Boolean(voter.isVip))
@@ -285,37 +324,16 @@ export default function VoterDetailsPage() {
     }
   }, [voter?.id, voter?.status, voter?.colorCode, voter?.isVip, voter?.voterCondition])
 
-  const handleStatusChange = (statusId: string) => {
+  const handleStatusChange = (colorId: string) => {
     if (statusMutation.isPending) return
-    if (!primaryStatusColors.some((item) => item.id === statusId)) return
+    if (!statusColors.some((item) => item.id === colorId)) return
 
-    const previousPrimary = selectedStatus
-    const previousAdditional = selectedAdditionalStatus
+    const previousColorId = selectedColorId
     setStatusFeedbackError(null)
-    setSelectedStatus(statusId)
+    setSelectedColorId(colorId)
     statusMutation.mutate({
-      colorId: statusId,
-      primaryStatusColorId: statusId,
-      isAdditional: false,
-      previousPrimary,
-      previousAdditional,
-    })
-  }
-
-  const handleAdditionalStatusChange = (statusId: string) => {
-    if (statusMutation.isPending) return
-    if (!additionalStatusColors.some((item) => item.id === statusId)) return
-
-    const previousPrimary = selectedStatus
-    const previousAdditional = selectedAdditionalStatus
-    setStatusFeedbackError(null)
-    setSelectedAdditionalStatus(statusId)
-    statusMutation.mutate({
-      colorId: statusId,
-      primaryStatusColorId: selectedStatus,
-      isAdditional: true,
-      previousPrimary,
-      previousAdditional,
+      colorId,
+      previousColorId,
     })
   }
 
@@ -334,6 +352,30 @@ export default function VoterDetailsPage() {
     setConditionFeedbackError(null)
     setRecordStatus(nextCondition)
     conditionMutation.mutate({ nextCondition, previousCondition })
+  }
+
+  const handleFamilyConditionChange = (
+    member: ExecutiveVoter,
+    nextCondition: VoterRecordStatus,
+  ) => {
+    const memberKey = String(member.id)
+    const previousCondition =
+      familyConditionOverrides[memberKey] ?? getVoterRecordStatus(member.voterCondition)
+    setFamilyConditionOverrides((current) => ({
+      ...current,
+      [memberKey]: nextCondition,
+    }))
+    setFamilyConditionErrors((current) => {
+      const next = { ...current }
+      delete next[memberKey]
+      return next
+    })
+    familyConditionMutation.mutate({
+      memberId: member.id,
+      memberKey,
+      nextCondition,
+      previousCondition,
+    })
   }
 
   const handleBack = () => {
@@ -444,10 +486,13 @@ export default function VoterDetailsPage() {
   const family = voter.family
   const familyMembers: ExecutiveVoter[] = family?.members ?? []
   const totalFamilyMembers = family?.memberCount ?? familyMembers.length
-  const currentStatus = statusColors.find((c) => c.id === selectedStatus) || statusColors[0]
-  const currentAdditionalStatus = statusColors.find(
-    (item) => item.id === selectedAdditionalStatus,
-  )
+  const familyConditionOptions = [
+    { value: 'active' as const, label: t('Active') },
+    { value: 'shifted' as const, label: t('Shifted') },
+    { value: 'dead' as const, label: t('Dead') },
+  ]
+  const currentStatus =
+    statusColors.find((item) => item.id === selectedColorId) ?? statusColors[0]
   const wardDisplay = [
     voter.wardName,
     voter.wardNo ? `Ward ${voter.wardNo}` : null,
@@ -786,15 +831,11 @@ export default function VoterDetailsPage() {
                         <span className="inline-flex items-center gap-1.5">
                           <span className={`size-2.5 rounded-full ${currentStatus.dotClass}`} />
                           <span>
-                            {t(currentStatus.name)} ({t(currentStatus.label)})
+                            {t(currentStatus.name)}
+                            {currentStatus.name !== currentStatus.label &&
+                              ` (${t(currentStatus.label)})`}
                           </span>
                         </span>
-                        {currentAdditionalStatus && (
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className={`size-2.5 rounded-full ${currentAdditionalStatus.dotClass}`} />
-                            <span>{t(currentAdditionalStatus.name)}</span>
-                          </span>
-                        )}
                         {isStarred && <Star size={13} className="fill-amber-400 text-amber-500" />}
                       </dd>
                     </div>
@@ -1035,6 +1076,7 @@ export default function VoterDetailsPage() {
                       <tbody className="divide-y divide-[#f2efeb] bg-white">
                         {familyMembers.map((member) => {
                           const isCurrent = String(member.id) === String(voter.id)
+                          const memberKey = String(member.id)
                           return (
                             <tr
                               key={String(member.id)}
@@ -1043,17 +1085,43 @@ export default function VoterDetailsPage() {
                               }`}
                             >
                               <td className="px-4 py-3">
-                                <Link
-                                  href={`/voter/${member.id}`}
-                                  className="inline-flex items-center gap-2 font-semibold text-[#d95424] hover:underline"
-                                >
-                                  <span>{displayValue(member.fullName)}</span>
-                                  {isCurrent && (
-                                    <span className="rounded-full bg-[#ffe9dc] px-2 py-0.5 text-[10px] font-bold text-[#c4491c]">
-                                      {t('Current')}
+                                <div className="flex items-center justify-between gap-3">
+                                  <Link
+                                    href={`/voter/${member.id}`}
+                                    className="inline-flex min-w-0 items-center gap-2 font-semibold text-[#d95424] hover:underline"
+                                  >
+                                    <span className="truncate">
+                                      {displayValue(member.fullName)}
                                     </span>
+                                    {isCurrent && (
+                                      <span className="shrink-0 rounded-full bg-[#ffe9dc] px-2 py-0.5 text-[10px] font-bold text-[#c4491c]">
+                                        {t('Current')}
+                                      </span>
+                                    )}
+                                  </Link>
+                                  {!isCurrent && (
+                                    <ThemedDropdown<VoterRecordStatus>
+                                      value={
+                                        familyConditionOverrides[memberKey] ??
+                                        getVoterRecordStatus(member.voterCondition)
+                                      }
+                                      label={`${t('Voter Condition')} - ${displayValue(member.fullName)}`}
+                                      options={familyConditionOptions}
+                                      onChange={(condition) =>
+                                        handleFamilyConditionChange(member, condition)
+                                      }
+                                      disabled={familyConditionMutation.isPending}
+                                      menuPlacement="bottom"
+                                      menuClassName="min-w-36"
+                                      containerClassName="shrink-0"
+                                    />
                                   )}
-                                </Link>
+                                </div>
+                                {familyConditionErrors[memberKey] && (
+                                  <p role="alert" className="mt-1 text-[11px] text-rose-700">
+                                    {familyConditionErrors[memberKey]}
+                                  </p>
+                                )}
                               </td>
                               <td className="px-4 py-3 font-mono text-[#5f5952]">
                                 {displayValue(member.epicNumber)}
@@ -1103,10 +1171,10 @@ export default function VoterDetailsPage() {
                   <div className="grid gap-3.5 md:hidden">
                     {familyMembers.map((member) => {
                       const isCurrent = String(member.id) === String(voter.id)
+                      const memberKey = String(member.id)
                       return (
-                        <Link
+                        <article
                           key={String(member.id)}
-                          href={`/voter/${member.id}`}
                           className={`block rounded-2xl border p-4 transition hover:border-[#d95424]/50 hover:shadow-md ${
                             isCurrent
                               ? 'border-[#d95424]/40 bg-[#fffbf8]'
@@ -1120,14 +1188,40 @@ export default function VoterDetailsPage() {
                               {getInitials(member.fullName)}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <p className="truncate text-sm font-bold text-[#282521]">
-                                  {displayValue(member.fullName)}
-                                </p>
-                                {isCurrent && (
-                                  <span className="shrink-0 rounded-full bg-[#ffe9dc] px-2 py-0.5 text-[10px] font-bold text-[#c4491c]">
-                                    {t('Current')}
+                              <div className="flex items-center justify-between gap-2">
+                                <Link
+                                  href={`/voter/${member.id}`}
+                                  className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-sm font-bold text-[#282521] hover:text-[#d95424]"
+                                >
+                                  <span className="truncate">
+                                    {displayValue(member.fullName)}
                                   </span>
+                                  {isCurrent && (
+                                    <span className="shrink-0 rounded-full bg-[#ffe9dc] px-2 py-0.5 text-[10px] font-bold text-[#c4491c]">
+                                      {t('Current')}
+                                    </span>
+                                  )}
+                                  <ChevronRight
+                                    size={14}
+                                    className="shrink-0 text-[#c4bcae]"
+                                  />
+                                </Link>
+                                {!isCurrent && (
+                                  <ThemedDropdown<VoterRecordStatus>
+                                    value={
+                                      familyConditionOverrides[memberKey] ??
+                                      getVoterRecordStatus(member.voterCondition)
+                                    }
+                                    label={`${t('Voter Condition')} - ${displayValue(member.fullName)}`}
+                                    options={familyConditionOptions}
+                                    onChange={(condition) =>
+                                      handleFamilyConditionChange(member, condition)
+                                    }
+                                    disabled={familyConditionMutation.isPending}
+                                    menuPlacement="top"
+                                    menuClassName="min-w-36"
+                                    containerClassName="shrink-0"
+                                  />
                                 )}
                               </div>
                               <p className="text-[11px] font-semibold text-[#c45b2c]">
@@ -1135,8 +1229,12 @@ export default function VoterDetailsPage() {
                                   .filter(Boolean)
                                   .join(' · ') || '—'}
                               </p>
+                              {familyConditionErrors[memberKey] && (
+                                <p role="alert" className="mt-1 text-[11px] text-rose-700">
+                                  {familyConditionErrors[memberKey]}
+                                </p>
+                              )}
                             </div>
-                            <ChevronRight size={16} className="shrink-0 text-[#c4bcae]" />
                           </div>
 
                           <div className="mt-3.5 grid grid-cols-2 gap-2 border-t border-[#f2efeb] pt-2.5 text-[11px] text-[#6e6861]">
@@ -1185,7 +1283,7 @@ export default function VoterDetailsPage() {
                               </p>
                             </div>
                           </div>
-                        </Link>
+                        </article>
                       )
                     })}
                   </div>
@@ -1212,7 +1310,6 @@ export default function VoterDetailsPage() {
         aria-label={t('Voter status control bar')}
         className="print:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[#e7e2dc] bg-white/95 px-3.5 py-2.5 backdrop-blur-md shadow-[0_-8px_24px_rgba(40,30,20,0.08)] sm:px-6 sm:py-3"
       >
-        <LanguageSwitcher className="absolute -top-9 right-3 shadow-sm sm:hidden" />
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 sm:gap-3">
           {/* Current status display & trigger button */}
           <button
@@ -1228,12 +1325,12 @@ export default function VoterDetailsPage() {
                 {t('Voter Status')}
               </p>
               <p className="mt-0.5 truncate text-xs font-bold text-[#282521] sm:text-sm">
-                {t(currentStatus.name)}{' '}
-                <span className="font-medium text-[#79736d]">({t(currentStatus.label)})</span>
-              </p>
-              <p className="truncate text-[10px] font-medium text-[#79736d] sm:text-xs">
-                {t('Additional color')}:{' '}
-                {currentAdditionalStatus ? t(currentAdditionalStatus.name) : t('Not selected')}
+                {t(currentStatus.name)}
+                {currentStatus.name !== currentStatus.label && (
+                  <span className="font-medium text-[#79736d]">
+                    {' '}({t(currentStatus.label)})
+                  </span>
+                )}
               </p>
             </div>
             <ChevronUp
@@ -1314,9 +1411,6 @@ export default function VoterDetailsPage() {
               </button>
             </div>
 
-            <p className="mt-4 text-xs leading-relaxed text-[#79736d]">
-              {t('Choose one color from each group. Your choices are saved separately.')}
-            </p>
             {statusFeedbackError && (
               <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
                 {statusFeedbackError}
@@ -1330,73 +1424,38 @@ export default function VoterDetailsPage() {
                 </h3>
                 <span className="text-[11px] font-medium text-[#79736d]">{t('Choose one')}</span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {primaryStatusColors.map((item) => {
-                  const isSelected = selectedStatus === item.id
+              <div className="flex flex-col gap-1.5">
+                {statusColors.map((item) => {
+                  const isSelected = selectedColorId === item.id
+                  const isPrimaryColor = primaryStatusColors.some(
+                    (primaryColor) => primaryColor.id === item.id,
+                  )
+                  const textColorClass =
+                    item.id === 'red' ||
+                    item.id === 'chocolaty' ||
+                    item.id === 'violet'
+                      ? 'text-white'
+                      : 'text-[#282521]'
                   return (
                     <button
                       key={item.id}
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => handleStatusChange(item.id)}
-                      className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
-                        isSelected
-                          ? `${item.badgeClass} font-semibold shadow-sm ring-2 ring-offset-1`
-                          : 'border-[#ebe5de] bg-white hover:border-[#d95424]/40 hover:bg-[#fffbf8]'
+                      className={`relative flex h-10 w-full items-center justify-center rounded-lg border border-black/10 px-3 text-center transition hover:brightness-95 ${textColorClass} ${
+                        isSelected ? 'font-semibold shadow-sm ring-2 ring-[#282521] ring-offset-1' : ''
                       }`}
+                      style={{ backgroundColor: item.hex }}
                     >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className={`size-5 shrink-0 rounded-full shadow-inner ring-2 ring-white ${item.dotClass}`}
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-bold text-[#282521] sm:text-sm">
-                            {t(item.name)}
-                          </p>
-                          <p className="truncate text-[11px] text-[#78726b]">({t(item.label)})</p>
-                        </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold sm:text-sm">{t(item.name)}</p>
+                        {isPrimaryColor && (
+                          <p className="truncate text-[11px] opacity-80">({t(item.label)})</p>
+                        )}
                       </div>
-                      {isSelected && <Check size={16} className="ml-2 shrink-0 text-current" />}
-                    </button>
-                  )
-                })}
-              </div>
-            </section>
-
-            <section
-              className="mt-5 border-t border-[#f0ede8] pt-4"
-              aria-labelledby="additional-status-heading"
-            >
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h3 id="additional-status-heading" className="text-sm font-bold text-[#282521]">
-                  {t('Additional color')}
-                </h3>
-                <span className="text-[11px] font-medium text-[#79736d]">{t('Choose one')}</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {additionalStatusColors.map((item) => {
-                  const isSelected = selectedAdditionalStatus === item.id
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => handleAdditionalStatusChange(item.id)}
-                      className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
-                        isSelected
-                          ? `${item.badgeClass} font-semibold shadow-sm ring-2 ring-offset-1`
-                          : 'border-[#ebe5de] bg-white hover:border-[#d95424]/40 hover:bg-[#fffbf8]'
-                      }`}
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span
-                          className={`size-5 shrink-0 rounded-full shadow-inner ring-2 ring-white ${item.dotClass}`}
-                        />
-                        <p className="truncate text-xs font-bold text-[#282521] sm:text-sm">
-                          {t(item.name)}
-                        </p>
-                      </div>
-                      {isSelected && <Check size={16} className="ml-2 shrink-0 text-current" />}
+                      {isSelected && (
+                        <Check size={16} className="absolute right-3 shrink-0 text-current" />
+                      )}
                     </button>
                   )
                 })}

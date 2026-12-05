@@ -20,6 +20,7 @@ interface ThemedDropdownProps<Value extends string> {
   menuClassName?: string
   menuAlignment?: 'left' | 'right'
   menuPlacement?: 'top' | 'bottom'
+  disabled?: boolean
 }
 
 export function ThemedDropdown<Value extends string>({
@@ -33,6 +34,7 @@ export function ThemedDropdown<Value extends string>({
   menuClassName = '',
   menuAlignment = 'right',
   menuPlacement = 'bottom',
+  disabled = false,
 }: ThemedDropdownProps<Value>) {
   const [isOpen, setIsOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -79,6 +81,7 @@ export function ThemedDropdown<Value extends string>({
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={menuId}
+        disabled={disabled}
         onClick={() => setIsOpen((open) => !open)}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' && !isOpen) {
@@ -87,7 +90,7 @@ export function ThemedDropdown<Value extends string>({
             requestAnimationFrame(() => optionRefs.current[0]?.focus())
           }
         }}
-        className={`inline-flex max-w-full items-center gap-2 rounded-lg bg-transparent px-2 py-1.5 text-xs font-semibold text-[#514a43] transition hover:bg-[#fff4eb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8b9a8] focus-visible:ring-offset-1 ${triggerClassName}`}
+        className={`inline-flex max-w-full items-center gap-2 rounded-lg bg-transparent px-2 py-1.5 text-xs font-semibold text-[#514a43] transition hover:bg-[#fff4eb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8b9a8] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 ${triggerClassName}`}
       >
         {selectedOption?.dotClass && (
           <span className={`size-2.5 shrink-0 rounded-full ${selectedOption.dotClass}`} />
@@ -100,7 +103,7 @@ export function ThemedDropdown<Value extends string>({
         />
       </button>
 
-      {isOpen && (
+      {isOpen && !disabled && (
         <div
           id={menuId}
           role="menu"

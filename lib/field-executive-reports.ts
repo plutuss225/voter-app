@@ -1,6 +1,15 @@
 import { queryOptions } from '@tanstack/react-query'
 import { getBackendUrl, getStoredLanguage } from '@/lib/api-client'
+import {
+  fetchExecutiveVotersPage,
+  FieldExecutiveVotersError,
+  INITIAL_VOTERS_LIMIT,
+  SUBSEQUENT_VOTERS_LIMIT,
+  type ExecutiveVoter,
+  type ExecutiveVoterPageParam,
+} from '@/lib/field-executive-voters'
 import { fieldExecutiveTokenStorageKey } from '@/lib/field-executive-party'
+import { statusColors } from '@/lib/voter-status'
 
 export interface ExecutiveWardReportStats {
   wardId: number | string
@@ -443,6 +452,13 @@ export interface ExecutiveVoterCounts {
   chartSegments: ExecutiveChartSegment[]
 }
 
+export interface ExecutiveWardVoterStatusCounts {
+  totalVoters: number
+  classifiedVoters: number
+  unclassifiedVoters: number
+  colorCounts: Record<string, number>
+}
+
 const DEFAULT_CHART_SEGMENTS: ExecutiveChartSegment[] = [
   { key: 'green', label: 'Green', color: '#16a34a' },
   { key: 'yellow', label: 'Yellow', color: '#eab308' },
@@ -587,6 +603,121 @@ export function fieldExecutiveVoterCountsQueryOptions(
     staleTime: 30_000,
     retry: (failureCount, error) =>
       !(error instanceof FieldExecutiveReportError && error.status === 401) &&
+      failureCount < 1,
+  })
+}
+
+function resolveVoterStatusColorId(voter: ExecutiveVoter): string | null {
+  const normalize = (value: string | null | undefined) => {
+    const normalized = value?.trim().toLowerCase()
+    return normalized === 'chocolate' ? 'chocolaty' : normalized
+  }
+  const findColor = (value: string | null | undefined) =>
+    statusColors.find((color) => color.id === normalize(value))?.id ?? null
+
+  const colorCode = findColor(voter.colorCode)
+  if (colorCode) return colorCode
+
+  const statusColor = findColor(voter.status)
+  if (statusColor) return statusColor
+
+  if (typeof window !== 'undefined') {
+    const savedColor = findColor(
+      window.localStorage.getItem(`voter_status_${voter.id}`),
+    )
+    if (savedColor) return savedColor
+  }
+
+  switch (normalize(voter.status)) {
+    case 'loyal':
+      return 'green'
+    case 'opponent':
+    case 'opposition':
+    case 'opposition voter':
+      return 'red'
+    case 'doubted':
+    case 'neutral':
+      return 'yellow'
+    case 'other':
+      return 'white'
+    default:
+      return null
+  }
+}
+
+export async function fetchExecutiveWardVoterStatusCounts(
+  filters: ExecutiveReportStatsFilters,
+  signal?: AbortSignal,
+): Promise<ExecutiveWardVoterStatusCounts> {
+  const colorCounts = Object.fromEntries(statusColors.map((color) => [color.id, 0]))
+  let totalVoters = 0
+  let classifiedVoters = 0
+  let pageParam: ExecutiveVoterPageParam = {
+    page: 1,
+    offset: 0,
+    limit: INITIAL_VOTERS_LIMIT,
+  }
+
+  while (true) {
+    const page = await fetchExecutiveVotersPage(filters, pageParam, signal)
+    totalVoters += page.data.length
+
+    for (const voter of page.data) {
+      const colorId = resolveVoterStatusColorId(voter)
+      if (!colorId) continue
+      colorCounts[colorId] += 1
+      classifiedVoters += 1
+    }
+
+    if (!page.pagination.hasMore) break
+
+    const nextOffset =
+      page.pagination.nextOffset ?? page.pagination.offset + page.data.length
+    const nextPage = page.pagination.nextPage ?? page.pagination.page + 1
+    const nextLimit = page.pagination.nextLimit ?? SUBSEQUENT_VOTERS_LIMIT
+    if (
+      page.data.length === 0 ||
+      nextOffset <= pageParam.offset ||
+      nextPage <= pageParam.page ||
+      nextLimit <= 0
+    ) {
+      throw new FieldExecutiveVotersError(
+        'The voter records service returned invalid pagination.',
+        502,
+      )
+    }
+
+    pageParam = {
+      page: nextPage,
+      offset: nextOffset,
+      limit: nextLimit,
+    }
+  }
+
+  return {
+    totalVoters,
+    classifiedVoters,
+    unclassifiedVoters: totalVoters - classifiedVoters,
+    colorCounts,
+  }
+}
+
+export function executiveWardVoterStatusCountsQueryOptions(
+  filters: ExecutiveReportStatsFilters,
+) {
+  const normalizedFilters: ExecutiveReportStatsFilters = {
+    wardName: filters.wardName?.trim() || '',
+    wardNo: filters.wardNo?.trim() || '',
+  }
+
+  return queryOptions<ExecutiveWardVoterStatusCounts, Error>({
+    queryKey: ['field-executive-ward-voter-status-counts', normalizedFilters] as const,
+    queryFn: ({ signal }) =>
+      fetchExecutiveWardVoterStatusCounts(normalizedFilters, signal),
+    enabled: Boolean(normalizedFilters.wardName || normalizedFilters.wardNo),
+    staleTime: 30_000,
+    retry: (failureCount, error) =>
+      !(error instanceof FieldExecutiveVotersError && error.status === 401) &&
       failureCount < 1,
   })
 }

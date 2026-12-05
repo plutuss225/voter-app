@@ -107,11 +107,14 @@ const marathiTranslations: Record<string, string> = {
     'या फ्रंटएंड डेमोमध्ये पासवर्ड रीसेट उपलब्ध नाही.',
   'Total Voters': 'एकूण मतदार',
   'Ward-wise Voter Status': 'प्रभागनिहाय मतदार स्थिती',
+  'Voter count by color in selected ward': 'निवडलेल्या प्रभागातील रंगानुसार मतदार संख्या',
+  'Number of Voters': 'मतदारांची संख्या',
+  'Voters in selected ward': 'निवडलेल्या प्रभागातील मतदार',
+  'No voter records found for this ward.': 'या प्रभागासाठी मतदारांची नोंद आढळली नाही.',
+  '{count} voters have no recognized status color and are not included.':
+    '{count} मतदारांचा स्थितीचा रंग ओळखता आला नाही, त्यामुळे त्यांची मोजणी केलेली नाही.',
   'Visit figures are demo data and are not filtered by ward.':
     'भेटींची आकडेवारी नमुना स्वरूपातील आहे आणि प्रभागानुसार फिल्टर केलेली नाही.',
-  'Green, Yellow and Red voters by ward': 'प्रत्येक प्रभागातील हिरवे, पिवळे आणि लाल मतदार',
-  'Counts use saved voter statuses; other status colors are excluded.':
-    'येथे जतन केलेल्या मतदार स्थितींची मोजणी आहे; इतर स्थितीचे रंग समाविष्ट नाहीत.',
   Visited: 'भेट दिलेले',
   Supports: 'समर्थन',
   "Today's Plan": 'आजचे नियोजन',
