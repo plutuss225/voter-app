@@ -150,6 +150,9 @@ export default function SearchPage() {
   }, [])
   const [selectedWardName, setSelectedWardName] = useState('')
   const [wardOpen, setWardOpen] = useState(false)
+  const [ageFilter, setAgeFilter] = useState<'all' | '18-25' | '26-40' | '41-60' | '60+'>('all')
+  const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female' | 'other'>('all')
+  const [sortOrder, setSortOrder] = useState<'default' | 'az' | 'za'>('default')
   const searchInputRef = useRef<HTMLInputElement>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
 
@@ -233,8 +236,34 @@ export default function SearchPage() {
       }
     }
 
-    return list
-  }, [votersQuery.data?.pages])
+    const filtered = list.filter((voter) => {
+      if (ageFilter !== 'all') {
+        const age = typeof voter.age === 'number' ? voter.age : Number(voter.age)
+        if (Number.isNaN(age)) return false
+        if (ageFilter === '18-25' && (age < 18 || age > 25)) return false
+        if (ageFilter === '26-40' && (age < 26 || age > 40)) return false
+        if (ageFilter === '41-60' && (age < 41 || age > 60)) return false
+        if (ageFilter === '60+' && age <= 60) return false
+      }
+
+      if (genderFilter !== 'all') {
+        const g = String(voter.gender ?? '').trim().toLowerCase()
+        if (genderFilter === 'male' && g !== 'male' && g !== 'm' && g !== 'पुरुष') return false
+        if (genderFilter === 'female' && g !== 'female' && g !== 'f' && g !== 'स्त्री' && g !== 'महिला') return false
+        if (genderFilter === 'other' && (g === 'male' || g === 'm' || g === 'female' || g === 'f' || g === 'पुरुष' || g === 'स्त्री' || g === 'महिला' || !g)) return false
+      }
+
+      return true
+    })
+
+    if (sortOrder === 'az') {
+      filtered.sort((a, b) => (a.fullName ?? '').localeCompare(b.fullName ?? ''))
+    } else if (sortOrder === 'za') {
+      filtered.sort((a, b) => (b.fullName ?? '').localeCompare(a.fullName ?? ''))
+    }
+
+    return filtered
+  }, [votersQuery.data?.pages, ageFilter, genderFilter, sortOrder])
 
   const { hasNextPage, isFetchingNextPage, isFetching, fetchNextPage } = votersQuery
 
@@ -392,6 +421,41 @@ export default function SearchPage() {
                   })
                 : t('Select a ward to view voter records')}
             </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label={t('Filter by age')}
+              value={ageFilter}
+              onChange={(e) => setAgeFilter(e.target.value as typeof ageFilter)}
+              className="h-9 rounded-xl border border-[#e7e2dc] bg-white px-3 text-xs font-medium text-[#282521] outline-none focus:border-[#d95424]"
+            >
+              <option value="all">{t('All Ages')}</option>
+              <option value="18-25">18–25</option>
+              <option value="26-40">26–40</option>
+              <option value="41-60">41–60</option>
+              <option value="60+">60+</option>
+            </select>
+            <select
+              aria-label={t('Filter by gender')}
+              value={genderFilter}
+              onChange={(e) => setGenderFilter(e.target.value as typeof genderFilter)}
+              className="h-9 rounded-xl border border-[#e7e2dc] bg-white px-3 text-xs font-medium text-[#282521] outline-none focus:border-[#d95424]"
+            >
+              <option value="all">{t('All Genders')}</option>
+              <option value="male">{t('Male')}</option>
+              <option value="female">{t('Female')}</option>
+              <option value="other">{t('Other')}</option>
+            </select>
+            <select
+              aria-label={t('Sort voters')}
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value as typeof sortOrder)}
+              className="h-9 rounded-xl border border-[#e7e2dc] bg-white px-3 text-xs font-medium text-[#282521] outline-none focus:border-[#d95424]"
+            >
+              <option value="default">{t('Sort: Default')}</option>
+              <option value="az">{t('Sort: A–Z')}</option>
+              <option value="za">{t('Sort: Z–A')}</option>
+            </select>
           </div>
         </div>
         <div className="overflow-hidden rounded-2xl border border-[#ebe7e1] bg-white shadow-[0_2px_12px_rgba(54,42,30,0.035)]">
