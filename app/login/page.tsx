@@ -4,9 +4,10 @@ import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMutation } from '@tanstack/react-query'
-import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, Loader2, LockKeyhole, UserRound } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
-import { fieldExecutiveTokenStorageKey, getBackendUrl } from '@/lib/api-client'
+import { fieldExecutiveTokenStorageKey, getBackendUrl, voterTokenStorageKey } from '@/lib/api-client'
+import { loginVoter } from '@/lib/voter-auth'
 
 interface FieldExecutiveSignin {
   identifier: string
@@ -64,18 +65,28 @@ async function signInFieldExecutive(credentials: FieldExecutiveSignin): Promise<
 
 export default function LoginPage() {
   const router = useRouter()
-  const [loginType, setLoginType] = useState<'field-executive' | 'voter'>('field-executive')
+  const [loginType, setLoginType] = useState<'field-executive' | 'voter'>('voter')
   const [showPassword, setShowPassword] = useState(false)
   const [notice, setNotice] = useState('')
   const { t } = useLanguage()
   const signinMutation = useMutation({ mutationFn: signInFieldExecutive })
+  const voterSigninMutation = useMutation({ mutationFn: loginVoter })
 
   useEffect(() => {
     if (!signinMutation.isSuccess) return
 
+    window.localStorage.removeItem(voterTokenStorageKey)
     const redirectTimeout = window.setTimeout(() => router.replace('/'), 700)
     return () => window.clearTimeout(redirectTimeout)
   }, [router, signinMutation.isSuccess])
+
+  useEffect(() => {
+    if (!voterSigninMutation.isSuccess) return
+
+    window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+    const redirectTimeout = window.setTimeout(() => router.replace('/voter'), 700)
+    return () => window.clearTimeout(redirectTimeout)
+  }, [router, voterSigninMutation.isSuccess])
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -87,7 +98,7 @@ export default function LoginPage() {
       }
 
       setNotice('')
-      router.replace('/voter')
+      voterSigninMutation.mutate(voterId)
       return
     }
 
@@ -311,11 +322,20 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={signinMutation.isPending}
+            disabled={signinMutation.isPending || voterSigninMutation.isPending}
             className="mt-[clamp(12px,3.2dvh,26px)] flex h-[clamp(30px,5.5dvh,44px)] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff7900] to-[#f45b00] text-[13px] font-bold text-white shadow-[0_4px_10px_rgba(244,91,0,0.22)] transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff7900] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {signinMutation.isPending ? t('Logging in...') : t('Login')}
-            {!signinMutation.isPending && <ArrowRight size={15} aria-hidden="true" />}
+            {signinMutation.isPending || voterSigninMutation.isPending ? (
+              <>
+                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                <span>{t('Logging in...')}</span>
+              </>
+            ) : (
+              <>
+                <span>{t('Login')}</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </>
+            )}
           </button>
 
           {loginType === 'field-executive' && signinMutation.isSuccess && (

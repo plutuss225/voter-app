@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import BottomNav from '@/components/BottomNav'
 import { FieldExecutiveWelcome } from '@/components/FieldExecutiveWelcome'
 import { useLanguage } from '@/components/LanguageProvider'
+import { useRequireExecutive } from '@/components/RoleGuard'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
 import {
   FieldExecutivePartyError,
@@ -31,6 +32,7 @@ import {
 } from 'lucide-react'
 
 export default function HomePage() {
+  useRequireExecutive()
   const { language, t } = useLanguage()
   const [showNotificationModal, setShowNotificationModal] = useState(false)
   const [showReportsModal, setShowReportsModal] = useState(false)

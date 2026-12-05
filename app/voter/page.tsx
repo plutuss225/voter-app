@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import {
@@ -10,23 +10,39 @@ import {
   Check,
   Clock3,
   HeartPulse,
+  Home,
   MapPin,
+  Menu,
   Music2,
+  Search,
   Trees,
   Trophy,
+  User,
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLanguage } from '@/components/LanguageProvider'
+import { useRequireVoter } from '@/components/RoleGuard'
+import { getBackendUrl, getVoterAuthHeaders } from '@/lib/api-client'
+import {
+  visitVoterEvent,
+  voterEventsPaginatedQueryOptions,
+  voterMeQueryOptions,
+} from '@/lib/voter-auth'
 
 interface VoterEvent {
+  id?: number | string
   day: string
+  formattedDate?: string
   category: string
   title: string
   location: string
   time: string
   description: string
   artwork: string
+  imageUrl?: string | null
+  isVisited?: boolean
   categoryStyle: string
   icon: LucideIcon
 }
@@ -78,18 +94,124 @@ const upcomingEvents: VoterEvent[] = [
   },
 ]
 
+function AuthenticatedEventImage({ src, alt }: { src: string; alt: string }) {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    let createdUrl: string | null = null
+
+    fetch(src, { headers: getVoterAuthHeaders() })
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (!active || !blob) return
+        createdUrl = URL.createObjectURL(blob)
+        setObjectUrl(createdUrl)
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+      if (createdUrl) URL.revokeObjectURL(createdUrl)
+    }
+  }, [src])
+
+  if (!objectUrl) return null
+  return <img src={objectUrl} alt={alt} className="h-full w-full object-contain object-center" />
+}
+
 export default function VoterHomePage() {
+  useRequireVoter()
+  const voterMeQuery = useQuery(voterMeQueryOptions)
   const { t } = useLanguage()
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [page, setPage] = useState(1)
   const [selectedEvent, setSelectedEvent] = useState<VoterEvent | null>(null)
   const [visitedEvents, setVisitedEvents] = useState<Record<string, boolean>>({})
   const [activeEventTab, setActiveEventTab] = useState<'upcoming' | 'visited'>('upcoming')
+  const [showMenu, setShowMenu] = useState(false)
+  const [showProfileModal, setShowProfileModal] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
-  const SelectedEventIcon = selectedEvent?.icon
-  const visibleEvents = upcomingEvents.filter((event) =>
-    activeEventTab === 'visited'
-      ? visitedEvents[event.title]
-      : !visitedEvents[event.title],
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search.trim())
+      setPage(1)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
+  const eventsQuery = useQuery(
+    voterEventsPaginatedQueryOptions({
+      search: debouncedSearch,
+      fromDate,
+      toDate,
+      page,
+      limit: 8,
+    }),
   )
+
+  const queryClient = useQueryClient()
+  const visitMutation = useMutation({
+    mutationFn: visitVoterEvent,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['voter-events'] })
+    },
+  })
+  const SelectedEventIcon = selectedEvent?.icon
+  const backendEvents: VoterEvent[] = (eventsQuery.data?.data ?? []).map((ev) => {
+    const rawEventDate = ev.eventDate?.trim() || ''
+    const [dateSegment, timeSegment] = rawEventDate.includes(',')
+      ? rawEventDate.split(',').map((part) => part.trim())
+      : [rawEventDate, '']
+    const parsedDate = rawEventDate ? new Date(rawEventDate) : null
+    const isValidDate = Boolean(parsedDate && !Number.isNaN(parsedDate.getTime()))
+    const formattedDate =
+      dateSegment ||
+      (isValidDate && parsedDate
+        ? parsedDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : '')
+    const formattedTime =
+      ev.startTime?.trim() ||
+      timeSegment ||
+      (isValidDate && parsedDate && rawEventDate.includes('T')
+        ? parsedDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+        : '')
+    const dayMatch = formattedDate.match(/\b(\d{1,2})\b/)
+    const day =
+      dayMatch?.[1]?.padStart(2, '0') ??
+      (isValidDate && parsedDate ? String(parsedDate.getDate()).padStart(2, '0') : '—')
+
+    return {
+      id: ev.id,
+      day,
+      formattedDate,
+      category: ev.category || 'Event',
+      title: ev.title || ev.eventName || ev.name || 'Community Event',
+      location: ev.location || 'Ward',
+      time: formattedTime,
+      description: ev.description || '',
+      artwork: 'from-[#0c7272] via-[#198a80] to-[#a5d7c3]',
+      imageUrl: ev.imageUrl
+        ? ev.imageUrl.startsWith('http')
+          ? ev.imageUrl
+          : getBackendUrl(ev.imageUrl.replace(/^\/api/, ''))
+        : null,
+      isVisited: Boolean(ev.isVisited),
+      categoryStyle: 'bg-[#e85b22]',
+      icon: CalendarDays,
+    }
+  })
+  const sourceEvents = backendEvents.length > 0 || debouncedSearch || fromDate || toDate ? backendEvents : upcomingEvents
+  const visibleEvents = sourceEvents.filter((event) =>
+    activeEventTab === 'visited'
+      ? Boolean(event.isVisited || visitedEvents[event.title])
+      : !event.isVisited && !visitedEvents[event.title],
+  )
+  const pagination = eventsQuery.data?.pagination
 
   return (
     <main className="min-h-dvh bg-[#faf8f6] px-2.5 py-2.5 text-[#172033] sm:px-4 sm:py-4">
@@ -118,17 +240,51 @@ export default function VoterHomePage() {
 
             <button
               type="button"
-              onClick={() => setShowNotifications((show) => !show)}
-              aria-label={t('View notifications')}
-              aria-expanded={showNotifications}
+              onClick={() => {
+                setShowMenu((show) => !show)
+                setShowNotifications(false)
+              }}
+              aria-label={t('Open menu')}
+              aria-expanded={showMenu}
               className="relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-[#ebe5de] bg-white text-[#282521] hover:border-[#ea580c]/40 hover:bg-[#fff7f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
             >
-              <Bell size={18} aria-hidden="true" />
-              <span
-                aria-hidden="true"
-                className="absolute right-1.5 top-1.5 size-2 rounded-full bg-[#ea580c] ring-2 ring-white"
-              />
+              <Menu size={18} aria-hidden="true" />
             </button>
+
+            {showMenu && (
+              <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-48 rounded-xl border border-[#ebe5de] bg-white p-1.5 text-sm shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMenu(false)
+                    window.scrollTo({ top: 0, behavior: 'smooth' })
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-[#282521] transition hover:bg-[#fff7f0] hover:text-[#ea580c]"
+                >
+                  <Home size={15} aria-hidden="true" />
+                  <span>{t('Home')}</span>
+                </button>
+                <Link
+                  href="/voter/profile"
+                  onClick={() => setShowMenu(false)}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-[#282521] transition hover:bg-[#fff7f0] hover:text-[#ea580c]"
+                >
+                  <User size={15} aria-hidden="true" />
+                  <span>{t('Profile')}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMenu(false)
+                    setShowNotifications(true)
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-[#282521] transition hover:bg-[#fff7f0] hover:text-[#ea580c]"
+                >
+                  <Bell size={15} aria-hidden="true" />
+                  <span>{t('Notification')}</span>
+                </button>
+              </div>
+            )}
 
             {showNotifications && (
               <div
@@ -199,7 +355,56 @@ export default function VoterHomePage() {
             </button>
           </div>
 
-          {visibleEvents.length > 0 ? (
+          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#9a9087]" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('Search events...')}
+                className="h-9 w-full rounded-xl border border-[#e7e2dc] bg-white pl-9 pr-3 text-xs text-[#282521] outline-none focus:border-[#e85b22]"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value)
+                  setPage(1)
+                }}
+                aria-label={t('From date')}
+                className="h-9 rounded-xl border border-[#e7e2dc] bg-white px-2.5 text-xs text-[#282521] outline-none focus:border-[#e85b22]"
+              />
+              <span className="text-xs text-[#9a9087]">–</span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value)
+                  setPage(1)
+                }}
+                aria-label={t('To date')}
+                className="h-9 rounded-xl border border-[#e7e2dc] bg-white px-2.5 text-xs text-[#282521] outline-none focus:border-[#e85b22]"
+              />
+            </div>
+          </div>
+
+          {eventsQuery.isLoading ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4" aria-busy="true">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="overflow-hidden rounded-xl border border-[#eee8e2] bg-white p-3 shadow-sm"
+                >
+                  <div className="h-24 w-full animate-pulse rounded-lg bg-[#ece6df]" />
+                  <div className="mt-3 h-4 w-3/4 animate-pulse rounded bg-[#ece6df]" />
+                  <div className="mt-2 h-3 w-1/2 animate-pulse rounded bg-[#f2ede7]" />
+                </div>
+              ))}
+            </div>
+          ) : visibleEvents.length > 0 ? (
             <div id="event-list" className="grid scroll-mt-4 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
               {visibleEvents.map((event) => {
                 const EventIcon = event.icon
@@ -212,6 +417,9 @@ export default function VoterHomePage() {
                     <div
                       className={`relative flex h-24 items-center justify-center overflow-hidden bg-gradient-to-br ${event.artwork}`}
                     >
+                      {event.imageUrl ? (
+                        <AuthenticatedEventImage src={event.imageUrl} alt={event.title} />
+                      ) : null}
                       <div
                         aria-hidden="true"
                         className="absolute -left-5 -top-9 size-36 rounded-full border-[18px] border-white/10"
@@ -295,21 +503,27 @@ export default function VoterHomePage() {
             className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl"
           >
             <div
-              className={`relative flex h-40 items-center justify-center overflow-hidden bg-gradient-to-br ${selectedEvent.artwork}`}
+              className={`relative flex h-44 items-center justify-center overflow-hidden bg-gradient-to-br ${selectedEvent.artwork}`}
             >
-              <div
-                aria-hidden="true"
-                className="absolute -left-5 -top-10 size-44 rounded-full border-[20px] border-white/10"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute -bottom-16 -right-4 size-48 rounded-full bg-black/10"
-              />
-              <SelectedEventIcon
-                aria-hidden="true"
-                className="relative z-10 size-20 text-white drop-shadow-lg"
-                strokeWidth={1.5}
-              />
+              {selectedEvent.imageUrl ? (
+                <AuthenticatedEventImage src={selectedEvent.imageUrl} alt={selectedEvent.title} />
+              ) : (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="absolute -left-5 -top-10 size-44 rounded-full border-[20px] border-white/10"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute -bottom-16 -right-4 size-48 rounded-full bg-black/10"
+                  />
+                  <SelectedEventIcon
+                    aria-hidden="true"
+                    className="relative z-10 size-20 text-white drop-shadow-lg"
+                    strokeWidth={1.5}
+                  />
+                </>
+              )}
               <span
                 className={`absolute left-4 top-4 rounded-full px-3 py-1 text-xs font-bold text-white ${selectedEvent.categoryStyle}`}
               >
@@ -338,12 +552,14 @@ export default function VoterHomePage() {
               <div className="mt-4 space-y-2 border-t border-[#eee8e2] pt-4 text-sm text-[#4b5563]">
                 <p className="flex items-center gap-2">
                   <CalendarDays size={16} className="text-[#e95508]" aria-hidden="true" />
-                  {selectedEvent.day} {t('Dec')}
+                  {selectedEvent.formattedDate || `${selectedEvent.day} ${t('Dec')}`}
                 </p>
-                <p className="flex items-center gap-2">
-                  <Clock3 size={16} className="text-[#e95508]" aria-hidden="true" />
-                  {t(selectedEvent.time)}
-                </p>
+                {selectedEvent.time ? (
+                  <p className="flex items-center gap-2">
+                    <Clock3 size={16} className="text-[#e95508]" aria-hidden="true" />
+                    {t(selectedEvent.time)}
+                  </p>
+                ) : null}
                 <p className="flex items-center gap-2">
                   <MapPin size={16} className="text-[#e95508]" aria-hidden="true" />
                   {t(selectedEvent.location)}
@@ -351,16 +567,19 @@ export default function VoterHomePage() {
               </div>
               <button
                 type="button"
-                disabled={Boolean(visitedEvents[selectedEvent.title])}
-                onClick={() =>
+                disabled={Boolean(selectedEvent.isVisited || visitedEvents[selectedEvent.title]) || visitMutation.isPending}
+                onClick={() => {
                   setVisitedEvents((current) => ({
                     ...current,
                     [selectedEvent.title]: true,
                   }))
-                }
+                  if (selectedEvent.id !== undefined) {
+                    visitMutation.mutate(selectedEvent.id)
+                  }
+                }}
                 className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#f36d16] px-4 text-sm font-bold text-white transition hover:bg-[#df5b0d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f36d16] disabled:cursor-default disabled:bg-emerald-600"
               >
-                {visitedEvents[selectedEvent.title] ? (
+                {selectedEvent.isVisited || visitedEvents[selectedEvent.title] ? (
                   <>
                     <Check size={17} aria-hidden="true" />
                     {t('Visited')}
@@ -369,6 +588,51 @@ export default function VoterHomePage() {
                   t('Mark as Visited')
                 )}
               </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {showProfileModal && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowProfileModal(false)
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#eee8e2] pb-3">
+              <h2 className="text-base font-extrabold text-[#172033]">{t('Profile')}</h2>
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+                aria-label={t('Close')}
+                className="rounded-lg p-1 text-[#6b7280] hover:bg-[#faf8f6]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="mt-4 space-y-2.5 text-sm text-[#374151]">
+              <p>
+                <span className="font-semibold text-[#172033]">{t('Name')}:</span>{' '}
+                {voterMeQuery.data?.fullName || '—'}
+              </p>
+              <p>
+                <span className="font-semibold text-[#172033]">{t('Voter ID')}:</span>{' '}
+                {voterMeQuery.data?.epicNumber || '—'}
+              </p>
+              <p>
+                <span className="font-semibold text-[#172033]">{t('Ward')}:</span>{' '}
+                {voterMeQuery.data?.wardName || voterMeQuery.data?.wardNo || '—'}
+              </p>
+              <p>
+                <span className="font-semibold text-[#172033]">{t('Party')}:</span>{' '}
+                {voterMeQuery.data?.partyName || voterMeQuery.data?.partyCode || '—'}
+              </p>
             </div>
           </section>
         </div>
