@@ -18,6 +18,7 @@ export interface ExecutiveVoterFamily {
 }
 
 export interface ExecutiveVoter {
+  villageLocal?: string | null
   id: number | string
   wardId?: number | string | null
   wardNo?: string | null
@@ -163,6 +164,9 @@ function normalizeVoter(raw: unknown): ExecutiveVoter | null {
     wardId: (raw.wardId as number | string | null | undefined) ?? null,
     wardNo: toOptionalString(raw.wardNo),
     wardName: toOptionalString(raw.wardName),
+    villageLocal: toOptionalString(
+      raw.villageLocal ?? raw.VILLAGE_LOCAL ?? raw.village_local ?? raw.addressLine,
+    ),
     familyId: (raw.familyId as number | string | null | undefined) ?? null,
     epicNumber: toOptionalString(raw.epicNumber),
     fullName,
