@@ -165,7 +165,7 @@ function normalizeVoter(raw: unknown): ExecutiveVoter | null {
     wardNo: toOptionalString(raw.wardNo),
     wardName: toOptionalString(raw.wardName),
     villageLocal: toOptionalString(
-      raw.villageLocal ?? raw.VILLAGE_LOCAL ?? raw.village_local ?? raw.addressLine,
+      raw.area ?? raw.villageLocal ?? raw.VILLAGE_LOCAL ?? raw.village_local ?? raw.addressLine,
     ),
     familyId: (raw.familyId as number | string | null | undefined) ?? null,
     epicNumber: toOptionalString(raw.epicNumber),

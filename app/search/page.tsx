@@ -233,7 +233,7 @@ export default function SearchPage() {
           ? String(activeWard.wardNo).trim()
           : undefined,
       wardName: activeWardName,
-      search: debouncedQuery,
+      search: debouncedQuery || (areaFilter !== 'all' ? areaFilter : ''),
     }),
   )
 
@@ -269,7 +269,7 @@ export default function SearchPage() {
 
       if (areaFilter !== 'all') {
         const area = (voter.villageLocal ?? voter.family?.addressLine ?? '').trim()
-        if (area !== areaFilter) return false
+        if (!area.includes(areaFilter)) return false
       }
 
       return true
