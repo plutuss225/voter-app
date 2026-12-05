@@ -1,6 +1,7 @@
 import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  fetchExecutiveWardVoterStatusCounts,
   fetchExecutiveReportStats,
   fetchExecutiveVoterCounts,
   FieldExecutiveReportError,
@@ -66,6 +67,52 @@ describe('fetchExecutiveVoterCounts', () => {
         err.status === 401 &&
         err.message === 'Please sign in to view voter counts.',
     )
+  })
+})
+
+describe('fetchExecutiveWardVoterStatusCounts', () => {
+  it('counts all configured voter colors for the selected ward', async () => {
+    const voters = [
+      { id: 1, fullName: 'Green Voter', status: 'loyal' },
+      { id: 2, fullName: 'Red Voter', colorCode: 'red' },
+      { id: 3, fullName: 'Yellow Voter', status: 'neutral' },
+      { id: 4, fullName: 'White Voter', status: 'other' },
+      { id: 5, fullName: 'Chocolaty Voter', colorCode: 'chocolate' },
+      { id: 6, fullName: 'Orange Voter', colorCode: 'orange' },
+      { id: 7, fullName: 'Blue Voter', status: 'blue' },
+      { id: 8, fullName: 'Violet Voter', colorCode: 'violet' },
+      { id: 9, fullName: 'Pink Voter', colorCode: 'pink' },
+      { id: 10, fullName: 'Unclassified Voter' },
+    ]
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            data: voters,
+            pagination: { page: 1, limit: 20, offset: 0, total: voters.length },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+
+    const result = await fetchExecutiveWardVoterStatusCounts(
+      { wardNo: '08', wardName: 'Riverside' },
+    )
+
+    assert.equal(result.totalVoters, 10)
+    assert.equal(result.classifiedVoters, 9)
+    assert.equal(result.unclassifiedVoters, 1)
+    assert.deepEqual(result.colorCounts, {
+      green: 1,
+      red: 1,
+      yellow: 1,
+      white: 1,
+      chocolaty: 1,
+      orange: 1,
+      blue: 1,
+      violet: 1,
+      pink: 1,
+    })
   })
 })
 

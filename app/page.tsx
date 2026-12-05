@@ -1,16 +1,23 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { useQuery } from '@tanstack/react-query'
 import BottomNav from '@/components/BottomNav'
 import { FieldExecutiveWelcome } from '@/components/FieldExecutiveWelcome'
 import { useLanguage } from '@/components/LanguageProvider'
+import { ThemedDropdown } from '@/components/ThemedDropdown'
 import {
-  FieldExecutiveReportError,
+  FieldExecutivePartyError,
+  fieldExecutivePartyQueryOptions,
+} from '@/lib/field-executive-party'
+import {
+  executiveWardVoterStatusCountsQueryOptions,
   fieldExecutiveVoterCountsQueryOptions,
-  type ExecutiveChartSegment,
 } from '@/lib/field-executive-reports'
+import { FieldExecutiveVotersError } from '@/lib/field-executive-voters'
+import { statusColors } from '@/lib/voter-status'
 import {
   Bell,
   Users,
@@ -23,65 +30,66 @@ import {
   X,
 } from 'lucide-react'
 
-function splitWardLabel(ward: string): [string, string] {
-  if (ward.includes(' · ')) {
-    const [first, ...rest] = ward.split(' · ')
-    return [first.trim(), rest.join(' · ').trim()]
-  }
-  if (ward.includes(' - ')) {
-    const [first, ...rest] = ward.split(' - ')
-    return [first.trim(), rest.join(' - ').trim()]
-  }
-  return [ward, '']
-}
-
-const DEFAULT_CHART_SEGMENTS: ExecutiveChartSegment[] = [
-  { key: 'green', label: 'Green', color: '#16a34a' },
-  { key: 'yellow', label: 'Yellow', color: '#eab308' },
-  { key: 'red', label: 'Red', color: '#ef4444' },
-]
-
 export default function HomePage() {
   const { language, t } = useLanguage()
   const [showNotificationModal, setShowNotificationModal] = useState(false)
   const [showReportsModal, setShowReportsModal] = useState(false)
-  const [selectedWard, setSelectedWard] = useState<string | null>(null)
-  const selectedWardDetailsRef = useRef<HTMLDivElement>(null)
+  const [selectedWard, setSelectedWard] = useState('')
 
   const voterCountsQuery = useQuery(fieldExecutiveVoterCountsQueryOptions())
-
-  useEffect(() => {
-    if (selectedWard) {
-      selectedWardDetailsRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' })
-    }
-  }, [selectedWard])
+  const partyQuery = useQuery(fieldExecutivePartyQueryOptions)
 
   const voterCountsData = voterCountsQuery.data
-  const wardStatusCounts = voterCountsData?.wardStatusCounts ?? []
+  const wardOptions = (partyQuery.data?.wards ?? []).flatMap((ward) => {
+    const wardNo =
+      ward.wardNo !== undefined && ward.wardNo !== null
+        ? String(ward.wardNo).trim()
+        : ''
+    const wardName = ward.wardName?.trim() || (wardNo ? `Ward ${wardNo}` : '')
+    if (!wardNo && !wardName) return []
+
+    return [{
+      value: String(ward.id ?? `${wardNo}::${wardName}`),
+      label: wardName,
+      wardNo,
+      wardName,
+    }]
+  })
+  const selectedWardOption =
+    wardOptions.find((ward) => ward.value === selectedWard) ?? wardOptions[0]
+  const wardVoterStatusQuery = useQuery(
+    executiveWardVoterStatusCountsQueryOptions({
+      wardNo: selectedWardOption?.wardNo,
+      wardName: selectedWardOption?.wardName,
+    }),
+  )
+  const wardVoterStatus = wardVoterStatusQuery.data
   const totalVotersCount = voterCountsData?.totalVotersCount
   const visitedVotersCount = voterCountsData?.visitedVotersCount
   const supportsPercent = voterCountsData?.supportsPercent
   const chartMax = Math.max(
     5,
-    ...wardStatusCounts.map((count) => count.green + count.yellow + count.red),
+    ...statusColors.map((color) => wardVoterStatus?.colorCounts[color.id] ?? 0),
   )
-  const chartWidth = 640
-  const chartHeight = 250
-  const plotLeft = 52
-  const plotRight = 620
-  const plotTop = 34
-  const plotBottom = 188
+  const chartWidth = 360
+  const chartHeight = 210
+  const plotLeft = 44
+  const plotRight = 354
+  const plotTop = 24
+  const plotBottom = 142
   const plotHeight = plotBottom - plotTop
-  const groupWidth = (plotRight - plotLeft) / Math.max(wardStatusCounts.length, 1)
+  const groupWidth = (plotRight - plotLeft) / statusColors.length
   const chartTickFractions = [1, 0.75, 0.5, 0.25, 0]
   const numberLocale = language === 'mr' ? 'mr-IN' : 'en-IN'
   const formatCount = (value: number) => value.toLocaleString(numberLocale)
-  const chartSegments = voterCountsData?.chartSegments ?? DEFAULT_CHART_SEGMENTS
-  const selectedWardCount = wardStatusCounts.find((count) => count.ward === selectedWard)
-  const isVoterCountsAuthError =
-    voterCountsQuery.isError &&
-    voterCountsQuery.error instanceof FieldExecutiveReportError &&
-    voterCountsQuery.error.status === 401
+  const isPartyAuthError =
+    partyQuery.isError &&
+    partyQuery.error instanceof FieldExecutivePartyError &&
+    partyQuery.error.status === 401
+  const isWardVoterStatusAuthError =
+    wardVoterStatusQuery.isError &&
+    wardVoterStatusQuery.error instanceof FieldExecutiveVotersError &&
+    wardVoterStatusQuery.error.status === 401
 
   return (
     <main className="min-h-screen bg-[#f8f7f5] pb-28 text-[#282521] md:pb-16">
@@ -101,25 +109,13 @@ export default function HomePage() {
                   aria-label={t('Shivsena')}
                   className="flex min-w-0 items-center gap-2 rounded-xl py-1 pl-1 pr-2"
                 >
-                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#fff0e6] text-[#ea580c]">
-                    <svg viewBox="0 0 54 54" className="size-6" fill="none" aria-hidden="true">
-                      <circle cx="27" cy="27" r="23" stroke="currentColor" strokeWidth="1.8" />
-                      <circle cx="27" cy="27" r="19" stroke="currentColor" strokeWidth="0.9" />
-                      <path
-                        d="M17 33h20M19 31V21h16v10M22 21v10m5-10v10m5-10v10M16 35h22M21 18l6-5 6 5H21z"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <path
-                        d="M24 36v5h6v-5M27 8v3"
-                        stroke="currentColor"
-                        strokeWidth="1.4"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  </span>
+                  <Image
+                    src="/shivsenaLogo.png"
+                    alt=""
+                    width={64}
+                    height={64}
+                    className="size-12 shrink-0 rounded-xl object-contain"
+                  />
                   <span className="truncate text-sm font-bold leading-tight text-[#282521]">
                     {t('Shivsena')}
                   </span>
@@ -290,65 +286,100 @@ export default function HomePage() {
                     {t('Ward-wise Voter Status')}
                   </h2>
                   <p className="mt-1 text-[11px] leading-relaxed text-[#817970] sm:text-xs">
-                    {t('Green, Yellow and Red voters by ward')}
+                    {t('Voter count by color in selected ward')}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[10px] font-semibold text-[#5f5952] sm:justify-end">
-                  {chartSegments.map((segment) => (
-                    <span key={segment.key} className="inline-flex items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="size-2.5 rounded-sm"
-                        style={{ backgroundColor: segment.color }}
-                      />
-                      {t(segment.label)}
-                    </span>
-                  ))}
-                </div>
+                <ThemedDropdown
+                  label={t('Select Ward')}
+                  placeholder={t('Select Ward')}
+                  value={selectedWardOption?.value ?? ''}
+                  options={wardOptions.map((ward) => ({
+                    value: ward.value,
+                    label: ward.label,
+                    dotClass: 'bg-[#ea580c]',
+                  }))}
+                  onChange={setSelectedWard}
+                  disabled={partyQuery.isPending || partyQuery.isError || wardOptions.length === 0}
+                  containerClassName="w-full sm:w-48"
+                  triggerClassName="w-full justify-between"
+                  menuClassName="w-56"
+                />
               </div>
 
-              <div className="mt-3 overflow-x-auto">
-                {voterCountsQuery.isPending ? (
+              {partyQuery.isError && (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700"
+                >
+                  <span>{partyQuery.error.message}</span>
+                  {isPartyAuthError ? (
+                    <Link href="/login" className="shrink-0 font-bold text-[#d95424] hover:underline">
+                      {t('Login')}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void partyQuery.refetch()}
+                      className="shrink-0 font-bold text-[#d95424] hover:underline"
+                    >
+                      {t('Retry')}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="mt-3 w-full">
+                {partyQuery.isPending ? (
                   <div
                     role="status"
                     aria-label={t('Loading ward-wise voter status')}
                     className="h-[180px] w-full animate-pulse rounded-xl bg-[#f5f2ed]"
                   />
-                ) : voterCountsQuery.isError ? (
+                ) : partyQuery.isError ? null : wardOptions.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[#8a837c]">
+                    {t('No wards are assigned to this account.')}
+                  </p>
+                ) : wardVoterStatusQuery.isPending ? (
+                  <div
+                    role="status"
+                    aria-label={t('Loading ward-wise voter status')}
+                    className="h-[180px] w-full animate-pulse rounded-xl bg-[#f5f2ed]"
+                  />
+                ) : wardVoterStatusQuery.isError ? (
                   <div
                     role="alert"
                     className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700"
                   >
-                    <span>{voterCountsQuery.error.message}</span>
-                    {isVoterCountsAuthError ? (
+                    <span>{wardVoterStatusQuery.error.message}</span>
+                    {isWardVoterStatusAuthError ? (
                       <Link href="/login" className="shrink-0 font-bold text-[#d95424] hover:underline">
                         {t('Login')}
                       </Link>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => void voterCountsQuery.refetch()}
+                        onClick={() => void wardVoterStatusQuery.refetch()}
                         className="shrink-0 font-bold text-[#d95424] hover:underline"
                       >
                         {t('Retry')}
                       </button>
                     )}
                   </div>
-                ) : wardStatusCounts.length === 0 ? (
+                ) : !wardVoterStatus || wardVoterStatus.totalVoters === 0 ? (
                   <p className="py-8 text-center text-xs text-[#8a837c]">
-                    {t('No ward status data available.')}
+                    {t('No voter records found for this ward.')}
                   </p>
                 ) : (
                   <svg
                     viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                    className="h-auto min-w-[360px] w-full"
-                    role="group"
+                    className="block h-auto w-full"
+                    role="img"
                     aria-labelledby="ward-voter-status-svg-title"
                     aria-describedby="ward-voter-status-svg-description"
                   >
                     <title id="ward-voter-status-svg-title">{t('Ward-wise Voter Status')}</title>
                     <desc id="ward-voter-status-svg-description">
-                      {t('Green, Yellow and Red voters by ward')}
+                      {t('Voter count by color in selected ward')}
                     </desc>
 
                     {chartTickFractions.map((fraction) => {
@@ -368,7 +399,7 @@ export default function HomePage() {
                             x={plotLeft - 8}
                             y={y + 4}
                             textAnchor="end"
-                            className="fill-[#9a938b] text-[14px]"
+                            className="fill-[#9a938b] text-[10px]"
                           >
                             {formatCount(tick)}
                           </text>
@@ -376,145 +407,77 @@ export default function HomePage() {
                       )
                     })}
 
-                    {wardStatusCounts.map((wardCount, index) => {
+                    <text
+                      x={12}
+                      y={(plotTop + plotBottom) / 2}
+                      textAnchor="middle"
+                      transform={`rotate(-90 12 ${(plotTop + plotBottom) / 2})`}
+                      className="fill-[#79736d] text-[10px] font-semibold"
+                    >
+                      {t('Number of Voters')}
+                    </text>
+
+                    {statusColors.map((color, index) => {
                       const centerX = plotLeft + groupWidth * (index + 0.5)
-                      const barWidth = Math.min(42, groupWidth * 0.42)
-                      let stackBottom = plotBottom
-
-                      const barSegments = chartSegments.map((segment) => {
-                        const value = wardCount[segment.key]
-                        const height = (value / chartMax) * plotHeight
-                        const y = stackBottom - height
-                        stackBottom = y
-                        return { ...segment, value, height, y }
-                      })
-
-                      const [wardName, wardArea] = splitWardLabel(wardCount.ward)
-
+                      const value = wardVoterStatus.colorCounts[color.id] ?? 0
+                      const height = (value / chartMax) * plotHeight
+                      const y = plotBottom - height
                       return (
-                        <g
-                          key={wardCount.ward}
-                          role="button"
-                          tabIndex={0}
-                          aria-pressed={selectedWard === wardCount.ward}
-                          aria-label={`${t('Select Ward')}: ${wardCount.ward}`}
-                          className="cursor-pointer"
-                          onClick={() => setSelectedWard(wardCount.ward)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter' || event.key === ' ') {
-                              event.preventDefault()
-                              setSelectedWard(wardCount.ward)
-                            }
-                          }}
-                        >
-                          <rect
-                            x={centerX - groupWidth / 2 + 3}
-                            y={plotTop - 5}
-                            width={Math.max(0, groupWidth - 6)}
-                            height={plotBottom + 40 - plotTop}
-                            rx="8"
-                            fill="#fff3e9"
-                            fillOpacity={selectedWard === wardCount.ward ? 0.8 : 0}
-                            pointerEvents="all"
-                          />
-                          {barSegments.map((segment) =>
-                            segment.value > 0 ? (
-                              <rect
-                                key={segment.key}
-                                x={centerX - barWidth / 2}
-                                y={segment.y}
-                                width={barWidth}
-                                height={segment.height}
-                                rx="4"
-                                fill={segment.color}
-                              >
-                                <title>
-                                  {t('{status}: {count}', {
-                                    status: t(segment.label),
-                                    count: formatCount(segment.value),
-                                  })}
-                                </title>
-                              </rect>
-                            ) : null,
+                        <g key={color.id}>
+                          {value > 0 && (
+                            <rect
+                              x={centerX - Math.min(36, groupWidth * 0.55) / 2}
+                              y={y}
+                              width={Math.min(36, groupWidth * 0.55)}
+                              height={height}
+                              rx="4"
+                              fill={color.hex}
+                              stroke={color.id === 'white' ? '#a8a29e' : 'none'}
+                              strokeWidth={color.id === 'white' ? 1 : 0}
+                            >
+                              <title>
+                                {t('{status}: {count}', {
+                                  status: t(color.name),
+                                  count: formatCount(value),
+                                })}
+                              </title>
+                            </rect>
                           )}
                           <text
-                            x={centerX}
-                            y={plotBottom + 18}
-                            textAnchor="middle"
-                            className="fill-[#344054] text-[15px] font-bold"
+                            x={centerX - 2}
+                            y={plotBottom + 17}
+                            textAnchor="start"
+                            transform={`rotate(45 ${centerX - 2} ${plotBottom + 17})`}
+                            className="fill-[#344054] text-[9px] font-semibold"
                           >
-                            {wardName}
+                            {t(color.name)}
                           </text>
-                          {wardArea && (
-                            <text
-                              x={centerX}
-                              y={plotBottom + 34}
-                              textAnchor="middle"
-                              className="fill-[#858078] text-[13px]"
-                            >
-                              {wardArea}
-                            </text>
-                          )}
                         </g>
                       )
                     })}
                   </svg>
                 )}
               </div>
-              {selectedWardCount && (
+              {wardVoterStatus && wardVoterStatus.totalVoters > 0 && (
                 <div
-                  ref={selectedWardDetailsRef}
                   aria-live="polite"
-                  className="mt-3 rounded-xl border border-[#fae4d4] bg-[#fff7f0] p-3"
+                  className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#fae4d4] bg-[#fff7f0] px-3 py-2.5"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-xs font-bold text-[#282521]">
-                        {selectedWardCount.ward}
-                      </h3>
-                      <p className="mt-0.5 text-[11px] text-[#79736d]">
-                        {formatCount(
-                          selectedWardCount.green +
-                          selectedWardCount.yellow +
-                          selectedWardCount.red,
-                        )}{' '}
-                        {t('Tracked Voters')}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label={t('Close ward details')}
-                      onClick={() => setSelectedWard(null)}
-                      className="grid size-6 shrink-0 place-items-center rounded-full text-[#8a837c] hover:bg-white hover:text-[#282521] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#c8b9a8]"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2">
-                    {chartSegments.map((segment) => (
-                      <div
-                        key={segment.key}
-                        className="flex items-center justify-between gap-1 rounded-lg bg-white/80 px-2 py-1.5 text-[10px]"
-                      >
-                        <span className="inline-flex items-center gap-1.5 font-medium text-[#5f5952]">
-                          <span
-                            aria-hidden="true"
-                            className="size-2 rounded-sm"
-                            style={{ backgroundColor: segment.color }}
-                          />
-                          {t(segment.label)}
-                        </span>
-                        <strong className="text-[#282521]">
-                          {formatCount(selectedWardCount[segment.key])}
-                        </strong>
-                      </div>
-                    ))}
-                  </div>
+                  <p className="text-xs font-semibold text-[#5f5952]">
+                    {t('Voters in selected ward')}
+                  </p>
+                  <strong className="text-sm text-[#282521]">
+                    {formatCount(wardVoterStatus.totalVoters)}
+                  </strong>
                 </div>
               )}
-              <p className="mt-2 border-t border-[#f0ece7] pt-2.5 text-[10px] leading-relaxed text-[#89837b]">
-                {t('Counts use saved voter statuses; other status colors are excluded.')}
-              </p>
+              {wardVoterStatus && wardVoterStatus.unclassifiedVoters > 0 && (
+                <p className="mt-2 border-t border-[#f0ece7] pt-2.5 text-[10px] leading-relaxed text-[#89837b]">
+                  {t('{count} voters have no recognized status color and are not included.', {
+                    count: formatCount(wardVoterStatus.unclassifiedVoters),
+                  })}
+                </p>
+              )}
             </section>
           </div>
         </div>
