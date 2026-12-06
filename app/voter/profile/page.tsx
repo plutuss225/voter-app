@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, LogOut, ShieldCheck, UserRound } from 'lucide-react'
 import { useLanguage } from '@/components/LanguageProvider'
+import { PwaInstallButton } from '@/components/PwaInstallButton'
 import { useRequireVoter } from '@/components/RoleGuard'
 import { logoutVoter, voterMeQueryOptions } from '@/lib/voter-auth'
 
@@ -78,6 +79,8 @@ export default function VoterProfilePage() {
               ))}
             </dl>
           )}
+
+          <PwaInstallButton className="mt-4 w-full min-h-11 text-sm font-bold" />
 
           <button
             type="button"

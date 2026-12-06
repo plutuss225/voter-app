@@ -720,3 +720,55 @@ export function fieldExecutiveVoterDetailQueryOptions(id: string) {
       ) && failureCount < 1,
   })
 }
+
+
+export interface ExecutiveVoterMismatchInput {
+  mobileNo?: string
+  whatsappNo?: string
+  position?: string
+  newAddress?: string
+  society?: string
+  flatNo?: string
+  email?: string
+  dob?: string
+  moreInfo1?: string
+  moreInfo2?: string
+  moreInfo3?: string
+}
+
+export async function createExecutiveVoterMismatch(
+  voterId: string,
+  input: ExecutiveVoterMismatchInput,
+): Promise<unknown> {
+  const token =
+    typeof window !== 'undefined'
+      ? window.localStorage.getItem(fieldExecutiveTokenStorageKey)
+      : null
+
+  if (!token) {
+    throw new FieldExecutiveVotersError('Please sign in to submit mismatch details.', 401)
+  }
+
+  const response = await fetch(
+    getBackendUrl(`/field-executives/voters/${encodeURIComponent(voterId)}/mismatch`),
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'x-lang': getStoredLanguage(),
+      },
+      body: JSON.stringify(input),
+    },
+  )
+
+  const body = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new FieldExecutiveVotersError(
+      getErrorMessage(body) ?? `Could not submit mismatch details (status ${response.status}).`,
+      response.status,
+    )
+  }
+
+  return body
+}
