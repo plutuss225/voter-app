@@ -647,57 +647,31 @@ function resolveVoterStatusColorId(voter: ExecutiveVoter): string | null {
 
 export async function fetchExecutiveWardVoterStatusCounts(
   filters: ExecutiveReportStatsFilters,
-  signal?: AbortSignal,
 ): Promise<ExecutiveWardVoterStatusCounts> {
   const colorCounts = Object.fromEntries(statusColors.map((color) => [color.id, 0]))
-  let totalVoters = 0
-  let classifiedVoters = 0
-  let pageParam: ExecutiveVoterPageParam = {
-    page: 1,
-    offset: 0,
-    limit: INITIAL_VOTERS_LIMIT,
+  const response = await fetchExecutiveVoterCounts(filters)
+
+  let green = 0
+  let yellow = 0
+  let red = 0
+
+  for (const ward of response.wardStatusCounts) {
+    green += ward.green
+    yellow += ward.yellow
+    red += ward.red
   }
 
-  while (true) {
-    const page = await fetchExecutiveVotersPage(filters, pageParam, signal)
-    totalVoters += page.data.length
+  colorCounts.green = green
+  colorCounts.yellow = yellow
+  colorCounts.red = red
 
-    for (const voter of page.data) {
-      const colorId = resolveVoterStatusColorId(voter)
-      if (!colorId) continue
-      colorCounts[colorId] += 1
-      classifiedVoters += 1
-    }
-
-    if (!page.pagination.hasMore) break
-
-    const nextOffset =
-      page.pagination.nextOffset ?? page.pagination.offset + page.data.length
-    const nextPage = page.pagination.nextPage ?? page.pagination.page + 1
-    const nextLimit = page.pagination.nextLimit ?? SUBSEQUENT_VOTERS_LIMIT
-    if (
-      page.data.length === 0 ||
-      nextOffset <= pageParam.offset ||
-      nextPage <= pageParam.page ||
-      nextLimit <= 0
-    ) {
-      throw new FieldExecutiveVotersError(
-        'The voter records service returned invalid pagination.',
-        502,
-      )
-    }
-
-    pageParam = {
-      page: nextPage,
-      offset: nextOffset,
-      limit: nextLimit,
-    }
-  }
+  const totalVoters = response.totalVotersCount
+  const classifiedVoters = green + yellow + red
 
   return {
     totalVoters,
     classifiedVoters,
-    unclassifiedVoters: totalVoters - classifiedVoters,
+    unclassifiedVoters: Math.max(0, totalVoters - classifiedVoters),
     colorCounts,
   }
 }
@@ -712,8 +686,8 @@ export function executiveWardVoterStatusCountsQueryOptions(
 
   return queryOptions<ExecutiveWardVoterStatusCounts, Error>({
     queryKey: ['field-executive-ward-voter-status-counts', normalizedFilters] as const,
-    queryFn: ({ signal }) =>
-      fetchExecutiveWardVoterStatusCounts(normalizedFilters, signal),
+    queryFn: () =>
+      fetchExecutiveWardVoterStatusCounts(normalizedFilters),
     enabled: Boolean(normalizedFilters.wardName || normalizedFilters.wardNo),
     staleTime: 30_000,
     retry: (failureCount, error) =>
