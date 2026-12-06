@@ -29,11 +29,11 @@ export function PwaInstallPrompt() {
 
     const ua = window.navigator.userAgent
     const iosDevice = /iphone|ipad|ipod/i.test(ua)
-    if (iosDevice) {
-      setIsIos(true)
+    setIsIos(iosDevice)
+
+    const fallbackTimer = window.setTimeout(() => {
       setVisible(true)
-      return
-    }
+    }, 800)
 
     function handleBeforeInstallPrompt(event: Event) {
       event.preventDefault()
@@ -50,6 +50,7 @@ export function PwaInstallPrompt() {
     window.addEventListener('appinstalled', handleAppInstalled)
 
     return () => {
+      window.clearTimeout(fallbackTimer)
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
       window.removeEventListener('appinstalled', handleAppInstalled)
     }
