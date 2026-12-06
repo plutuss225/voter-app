@@ -11,7 +11,8 @@ import {
   LogOut,
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLanguage } from '@/components/LanguageProvider'
+import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
+import { PwaInstallButton } from '@/components/PwaInstallButton'
 import { fieldExecutiveTokenStorageKey } from '@/lib/api-client'
 import {
   fieldExecutiveProfileQueryOptions,
@@ -235,6 +236,7 @@ export default function ProfilePage() {
                 <Users size={14} />
                 <span>{t('View Voter Directory')}</span>
               </Link>
+              <PwaInstallButton />
               <button
                 type="button"
                 onClick={handleLogout}

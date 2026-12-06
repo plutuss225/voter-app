@@ -25,12 +25,15 @@ import {
   ChevronUp,
   Palette,
   Check,
+  Pencil,
   X,
 } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
 import { VoterRecordStatusSelect } from '@/components/VoterRecordStatusSelect'
 import {
+  createExecutiveVoterMismatch,
+  type ExecutiveVoterMismatchInput,
   fieldExecutiveVoterDetailQueryOptions,
   FieldExecutiveVotersError,
   updateVoterCondition,
@@ -119,6 +122,17 @@ export default function VoterDetailsPage() {
   const [selectedColorId, setSelectedColorId] = useState<string>('green')
   const [isStarred, setIsStarred] = useState<boolean>(false)
   const [statusDialogOpen, setStatusDialogOpen] = useState<boolean>(false)
+  const [mismatchOpen, setMismatchOpen] = useState(false)
+  const [mismatchForm, setMismatchForm] = useState<ExecutiveVoterMismatchInput>({})
+  const mismatchMutation = useMutation({
+    mutationFn: (input: ExecutiveVoterMismatchInput) =>
+      createExecutiveVoterMismatch(String(rawId), input),
+    onSuccess: () => {
+      setMismatchOpen(false)
+      setMismatchForm({})
+      void queryClient.invalidateQueries({ queryKey: ['field-executive-voter', rawId] })
+    },
+  })
   const [statusFeedbackError, setStatusFeedbackError] = useState<string | null>(null)
 
   const queryClient = useQueryClient()
@@ -636,6 +650,14 @@ export default function VoterDetailsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMismatchOpen(true)}
+                className="print:hidden inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/25 sm:py-2 sm:text-sm"
+              >
+                <Pencil size={14} />
+                <span>{t('Edit')}</span>
+              </button>
               <LanguageSwitcher className="print:hidden" onOrange />
               {(isStarred || voter.isVip) && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-100 backdrop-blur ring-1 ring-inset ring-amber-300/40 sm:text-xs">
@@ -1503,6 +1525,97 @@ export default function VoterDetailsPage() {
                 {t('Done')}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {mismatchOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMismatchOpen(false)
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#f0ede8] pb-3">
+              <h2 className="text-base font-bold text-[#282521]">{t('Edit / Mismatch Details')}</h2>
+              <button
+                type="button"
+                onClick={() => setMismatchOpen(false)}
+                aria-label={t('Close')}
+                className="rounded-lg p-1 text-[#7f786f] hover:bg-[#faf8f5]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                mismatchMutation.mutate(mismatchForm)
+              }}
+              className="mt-4 space-y-3"
+            >
+              {(
+                [
+                  ['mobileNo', 'Mobile No.'],
+                  ['whatsappNo', 'WhatsApp No.'],
+                  ['position', 'Position'],
+                  ['newAddress', 'New Address'],
+                  ['society', 'Society'],
+                  ['flatNo', 'Flat No.'],
+                  ['email', 'Email'],
+                  ['dob', 'Date of Birth'],
+                  ['moreInfo1', 'More Info 1'],
+                  ['moreInfo2', 'More Info 2'],
+                  ['moreInfo3', 'More Info 3'],
+                ] as const
+              ).map(([key, label]) => (
+                <div key={key}>
+                  <label className="block text-xs font-semibold text-[#5a534c]">
+                    {t(label)}
+                  </label>
+                  <input
+                    type="text"
+                    value={mismatchForm[key] ?? ''}
+                    onChange={(e) =>
+                      setMismatchForm((prev) => ({ ...prev, [key]: e.target.value }))
+                    }
+                    className="mt-1 h-9 w-full rounded-xl border border-[#e7e2dc] bg-white px-3 text-xs text-[#282521] outline-none focus:border-[#d95424]"
+                  />
+                </div>
+              ))}
+
+              {mismatchMutation.isError && (
+                <p className="rounded-xl border border-[#f2c8bc] bg-[#fff5f2] px-3 py-2 text-xs text-[#b93815]">
+                  {mismatchMutation.error instanceof Error
+                    ? mismatchMutation.error.message
+                    : t('Could not submit mismatch details.')}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 border-t border-[#f0ede8] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setMismatchOpen(false)}
+                  className="rounded-xl border border-[#e7e2dc] px-4 py-2 text-xs font-semibold text-[#5a534c] hover:bg-[#faf8f5]"
+                >
+                  {t('Cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={mismatchMutation.isPending}
+                  className="rounded-xl bg-[#d95424] px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#c34719] disabled:opacity-60"
+                >
+                  {mismatchMutation.isPending ? t('Saving...') : t('Save')}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
