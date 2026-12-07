@@ -1,11 +1,17 @@
 'use client'
 
 import Link from 'next/link'
-import { useRef, type FormEvent } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useRef, useState, type FormEvent } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
-import { getBackendUrl } from '@/lib/api-client'
+import { ThemedDropdown } from '@/components/ThemedDropdown'
+import {
+  getBackendUrl,
+  getUserRoleLabel,
+  STAFF_ROLES,
+  type StaffRole,
+} from '@/lib/api-client'
 
 interface FieldExecutiveSignup {
   name: string
@@ -13,6 +19,50 @@ interface FieldExecutiveSignup {
   email: string
   password: string
   partyCode: string
+  role: StaffRole
+}
+
+interface RoleOption {
+  role: StaffRole
+  label: string
+}
+
+const DEFAULT_ROLE_OPTIONS: RoleOption[] = STAFF_ROLES.map((role) => ({
+  role,
+  label: getUserRoleLabel(role),
+}))
+
+async function fetchStaffRoles(): Promise<RoleOption[]> {
+  const response = await fetch(getBackendUrl('/field-executives/roles'), {
+    cache: 'no-store',
+  })
+  if (!response.ok) {
+    return DEFAULT_ROLE_OPTIONS
+  }
+  const body = await response.json().catch(() => null)
+  const rawRoles =
+    typeof body === 'object' && body !== null && 'roles' in body && Array.isArray(body.roles)
+      ? body.roles
+      : []
+
+  const parsed = rawRoles
+    .filter(
+      (item: unknown): item is { role: string; label?: string } =>
+        typeof item === 'object' &&
+        item !== null &&
+        'role' in item &&
+        typeof item.role === 'string' &&
+        (STAFF_ROLES as readonly string[]).includes(item.role),
+    )
+    .map((item: { role: string; label?: string }) => ({
+      role: item.role as StaffRole,
+      label:
+        typeof item.label === 'string' && item.label.trim()
+          ? item.label
+          : getUserRoleLabel(item.role),
+    }))
+
+  return parsed.length > 0 ? parsed : DEFAULT_ROLE_OPTIONS
 }
 
 function getApiErrorMessage(payload: unknown): string | null {
@@ -61,9 +111,20 @@ const fieldClassName =
 export default function SignupPage() {
   const { t } = useLanguage()
   const formRef = useRef<HTMLFormElement>(null)
+  const [selectedRole, setSelectedRole] = useState<StaffRole>('field_executive')
+  const rolesQuery = useQuery({
+    queryKey: ['staff-roles'],
+    queryFn: fetchStaffRoles,
+    staleTime: 60_000,
+  })
+  const roleOptions = rolesQuery.data ?? DEFAULT_ROLE_OPTIONS
+
   const signupMutation = useMutation({
     mutationFn: createFieldExecutiveAccount,
-    onSuccess: () => formRef.current?.reset(),
+    onSuccess: () => {
+      formRef.current?.reset()
+      setSelectedRole('field_executive')
+    },
   })
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -76,6 +137,7 @@ export default function SignupPage() {
       email: String(formData.get('email') ?? '').trim(),
       password: String(formData.get('password') ?? ''),
       partyCode: String(formData.get('partyCode') ?? '').trim(),
+      role: selectedRole,
     })
   }
 
@@ -175,6 +237,24 @@ export default function SignupPage() {
                 autoComplete="off"
                 required
                 className={fieldClassName}
+              />
+            </div>
+
+            <div>
+              <label className="text-sm font-semibold text-[#514a43]">
+                {t('Role')}
+              </label>
+              <ThemedDropdown<StaffRole>
+                label={t('Select Role')}
+                value={selectedRole}
+                options={roleOptions.map((item) => ({
+                  value: item.role,
+                  label: t(item.label),
+                }))}
+                onChange={setSelectedRole}
+                containerClassName="mt-1.5 w-full"
+                triggerClassName="h-11 w-full justify-between rounded-xl border-[#e7e2dc] bg-white px-3.5 text-sm font-medium text-[#282521]"
+                menuClassName="w-full"
               />
             </div>
 

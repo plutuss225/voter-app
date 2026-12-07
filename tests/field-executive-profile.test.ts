@@ -4,7 +4,12 @@ import {
   fieldExecutiveProfileQueryOptions,
   FieldExecutiveProfileError,
 } from '../lib/field-executive-profile'
-import { appLanguageStorageKey, fieldExecutiveTokenStorageKey } from '../lib/api-client'
+import {
+  appLanguageStorageKey,
+  fieldExecutiveTokenStorageKey,
+  getStoredUserRole,
+  userRoleStorageKey,
+} from '../lib/api-client'
 
 describe('fieldExecutiveProfileQueryOptions', () => {
   const originalFetch = globalThis.fetch
@@ -38,7 +43,13 @@ describe('fieldExecutiveProfileQueryOptions', () => {
       calledHeaders = (init?.headers ?? {}) as Record<string, string>
       return new Response(
         JSON.stringify({
-          fieldExecutive: { id: 6, name: 'Asha', partyCode: 'PTY-01', partyName: 'Janata' },
+          fieldExecutive: {
+            id: 6,
+            name: 'Asha',
+            partyCode: 'PTY-01',
+            partyName: 'Janata',
+            role: 'event_executive',
+          },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
@@ -52,6 +63,9 @@ describe('fieldExecutiveProfileQueryOptions', () => {
     assert.equal(calledHeaders.Authorization, 'Bearer prof-token')
     assert.equal(calledHeaders['x-lang'], 'mr')
     assert.equal(profile.name, 'Asha')
+    assert.equal(profile.role, 'event_executive')
+    assert.equal(window.localStorage.getItem(userRoleStorageKey), 'event_executive')
+    assert.equal(getStoredUserRole(), 'event_executive')
   })
 
   it('throws FieldExecutiveProfileError on non-ok response', async () => {

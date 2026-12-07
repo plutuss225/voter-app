@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
+import { useUserRole } from '@/components/RoleGuard'
 import { VoterRecordStatusSelect } from '@/components/VoterRecordStatusSelect'
 import { getVoterById, type FamilyMember } from '@/lib/voters-data'
 import {
@@ -44,6 +45,8 @@ function getFamilyHref(path: string[]) {
 export default function FamilyMemberPage() {
   const params = useParams()
   const { t } = useLanguage()
+  const currentRole = useUserRole()
+  const canChangeColor = currentRole === 'field_executive'
   const path = Array.isArray(params.path) ? params.path : []
   const household = path[0] ? getVoterById(path[0]) : undefined
   const memberTrail = household
@@ -130,6 +133,7 @@ export default function FamilyMemberPage() {
   )
 
   const handleStatusChange = (statusId: string) => {
+    if (!canChangeColor) return
     if (!primaryStatusColors.some((item) => item.id === statusId)) return
 
     setSelectedStatus(statusId)
@@ -137,6 +141,7 @@ export default function FamilyMemberPage() {
   }
 
   const handleAdditionalStatusChange = (statusId: string) => {
+    if (!canChangeColor) return
     if (!additionalStatusColors.some((item) => item.id === statusId)) return
 
     setSelectedAdditionalStatus(statusId)
@@ -545,36 +550,55 @@ export default function FamilyMemberPage() {
       >
         <LanguageSwitcher className="absolute -top-9 right-3 shadow-sm sm:hidden" />
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={() => setStatusDialogOpen(true)}
-            className="group flex min-w-0 items-center gap-2 rounded-xl border border-[#ebe5de] bg-[#faf8f6] px-2.5 py-1.5 text-left transition hover:border-[#d95424]/50 hover:bg-[#fff9f5] sm:px-3.5 sm:py-2"
-          >
-            <span className={`size-3.5 shrink-0 rounded-full ring-2 ring-white ${currentStatus.dotClass}`} />
-            <span className="min-w-0">
-              <span className="block text-[10px] font-semibold uppercase leading-none tracking-wider text-[#8a837c]">
-                {t('Voter Status')}
-              </span>
-              <span className="mt-0.5 block truncate text-xs font-bold sm:text-sm">
-                {t(currentStatus.name)} ({t(currentStatus.label)})
-              </span>
-              <span className="block truncate text-[10px] text-[#79736d]">
-                {t('Additional color')}: {currentAdditionalStatus ? t(currentAdditionalStatus.name) : t('Not selected')}
-              </span>
-            </span>
-            <ChevronUp size={14} className="shrink-0 text-[#a09890]" />
-          </button>
-
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {canChangeColor ? (
             <button
               type="button"
               onClick={() => setStatusDialogOpen(true)}
-              className="flex items-center gap-1.5 rounded-xl border border-[#ebe5de] bg-white px-2.5 py-2 text-xs font-semibold shadow-sm transition hover:border-[#d95424] hover:text-[#d95424] sm:px-4 sm:py-2.5 sm:text-sm"
+              className="group flex min-w-0 items-center gap-2 rounded-xl border border-[#ebe5de] bg-[#faf8f6] px-2.5 py-1.5 text-left transition hover:border-[#d95424]/50 hover:bg-[#fff9f5] sm:px-3.5 sm:py-2"
             >
-              <Palette size={15} className="text-[#d95424]" />
-              <span className="hidden sm:inline">{t('Change Color')}</span>
-              <span className="sm:hidden">{t('Status')}</span>
+              <span className={`size-3.5 shrink-0 rounded-full ring-2 ring-white ${currentStatus.dotClass}`} />
+              <span className="min-w-0">
+                <span className="block text-[10px] font-semibold uppercase leading-none tracking-wider text-[#8a837c]">
+                  {t('Voter Status')}
+                </span>
+                <span className="mt-0.5 block truncate text-xs font-bold sm:text-sm">
+                  {t(currentStatus.name)} ({t(currentStatus.label)})
+                </span>
+                <span className="block truncate text-[10px] text-[#79736d]">
+                  {t('Additional color')}: {currentAdditionalStatus ? t(currentAdditionalStatus.name) : t('Not selected')}
+                </span>
+              </span>
+              <ChevronUp size={14} className="shrink-0 text-[#a09890]" />
             </button>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[#ebe5de] bg-[#faf8f6] px-2.5 py-1.5 text-left sm:px-3.5 sm:py-2">
+              <span className={`size-3.5 shrink-0 rounded-full ring-2 ring-white ${currentStatus.dotClass}`} />
+              <span className="min-w-0">
+                <span className="block text-[10px] font-semibold uppercase leading-none tracking-wider text-[#8a837c]">
+                  {t('Voter Status')}
+                </span>
+                <span className="mt-0.5 block truncate text-xs font-bold sm:text-sm">
+                  {t(currentStatus.name)} ({t(currentStatus.label)})
+                </span>
+                <span className="block truncate text-[10px] text-[#79736d]">
+                  {t('Additional color')}: {currentAdditionalStatus ? t(currentAdditionalStatus.name) : t('Not selected')}
+                </span>
+              </span>
+            </div>
+          )}
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {canChangeColor && (
+              <button
+                type="button"
+                onClick={() => setStatusDialogOpen(true)}
+                className="flex items-center gap-1.5 rounded-xl border border-[#ebe5de] bg-white px-2.5 py-2 text-xs font-semibold shadow-sm transition hover:border-[#d95424] hover:text-[#d95424] sm:px-4 sm:py-2.5 sm:text-sm"
+              >
+                <Palette size={15} className="text-[#d95424]" />
+                <span className="hidden sm:inline">{t('Change Color')}</span>
+                <span className="sm:hidden">{t('Status')}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleToggleStarred}
@@ -592,7 +616,7 @@ export default function FamilyMemberPage() {
         </div>
       </nav>
 
-      {statusDialogOpen && (
+      {statusDialogOpen && canChangeColor && (
         <div
           className="print:hidden fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
           role="dialog"

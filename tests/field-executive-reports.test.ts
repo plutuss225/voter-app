@@ -1,6 +1,7 @@
 import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  fetchExecutiveDailyVisitsTrend,
   fetchExecutiveWardVoterStatusCounts,
   fetchExecutiveReportStats,
   fetchExecutiveVoterCounts,
@@ -126,5 +127,40 @@ describe('fetchExecutiveReportStats', () => {
       () => fetchExecutiveReportStats(),
       (err: unknown) => err instanceof FieldExecutiveReportError && err.status === 502,
     )
+  })
+})
+
+describe('fetchExecutiveDailyVisitsTrend', () => {
+  it('fetches day-wise visit trend from /field-executives/reports/daily-visits-trend', async () => {
+    let calledUrl = ''
+    globalThis.fetch = async (input: string | URL | Request) => {
+      calledUrl = String(input)
+      return new Response(
+        JSON.stringify({
+          role: 'pr_office_executive',
+          visitType: 'pr_office_visit',
+          partyCode: 'SHIVSENA',
+          totalVisits: 5,
+          counts: { Sunday: 0, Monday: 2, Tuesday: 1, Wednesday: 2 },
+          trend: [
+            { day: 'Sunday', shortDay: 'Sun', dayIndex: 0, count: 0 },
+            { day: 'Monday', shortDay: 'Mon', dayIndex: 1, count: 2 },
+            { day: 'Tuesday', shortDay: 'Tue', dayIndex: 2, count: 1 },
+            { day: 'Wednesday', shortDay: 'Wed', dayIndex: 3, count: 2 },
+            { day: 'Thursday', shortDay: 'Thu', dayIndex: 4, count: 0 },
+            { day: 'Friday', shortDay: 'Fri', dayIndex: 5, count: 0 },
+            { day: 'Saturday', shortDay: 'Sat', dayIndex: 6, count: 0 },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+
+    const res = await fetchExecutiveDailyVisitsTrend()
+    assert.equal(calledUrl, 'http://localhost:5000/api/field-executives/reports/daily-visits-trend')
+    assert.equal(res.totalVisits, 5)
+    assert.equal(res.trend.length, 7)
+    assert.equal(res.trend[1].shortDay, 'Mon')
+    assert.equal(res.trend[1].count, 2)
   })
 })

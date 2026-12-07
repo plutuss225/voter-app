@@ -13,7 +13,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
 import { PwaInstallButton } from '@/components/PwaInstallButton'
-import { fieldExecutiveTokenStorageKey } from '@/lib/api-client'
+import { useUserRole } from '@/components/RoleGuard'
+import { clearExecutiveAuthStorage, getUserRoleLabel } from '@/lib/api-client'
 import {
   fieldExecutiveProfileQueryOptions,
   FieldExecutiveProfileError,
@@ -30,14 +31,16 @@ export default function ProfilePage() {
   const { t } = useLanguage()
   const router = useRouter()
   const queryClient = useQueryClient()
+  const storedRole = useUserRole()
   const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
 
   function handleLogout() {
-    window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+    clearExecutiveAuthStorage()
     queryClient.clear()
     router.replace('/login')
   }
   const profile = profileQuery.data
+  const roleLabel = getUserRoleLabel(profile?.role ?? storedRole)
   const initials =
     profile?.name
       ?.trim()
@@ -49,8 +52,8 @@ export default function ProfilePage() {
   const summaryItems = profile
     ? [
         { label: t('Executive ID'), value: profile.id?.toString() },
+        { label: t('Role'), value: t(roleLabel) },
         { label: t('Party Code'), value: profile.partyCode },
-        { label: t('Party'), value: profile.partyName },
         {
           label: t('Account Status'),
           value:
@@ -66,6 +69,7 @@ export default function ProfilePage() {
     : []
   const detailRows = profile
     ? [
+        { label: t('Role'), value: t(roleLabel) },
         { label: t('Phone Number'), value: profile.phone },
         { label: t('Email Address'), value: profile.email },
         { label: t('Party'), value: profile.partyName },
@@ -99,7 +103,7 @@ export default function ProfilePage() {
             <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider backdrop-blur sm:text-xs">
               <ShieldCheck size={13} />
               {profile?.isActive === undefined
-                ? t('Field Executive')
+                ? t(roleLabel)
                 : t(profile.isActive ? 'Active' : 'Inactive')}
             </span>
           </div>
@@ -112,8 +116,11 @@ export default function ProfilePage() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-                  {profile?.name || t('Field Executive')}
+                  {profile?.name || t(roleLabel)}
                 </h1>
+                <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
+                  {t(roleLabel)}
+                </span>
               </div>
               {profile?.partyName && (
                 <p className="mt-0.5 text-xs text-white/90 sm:text-sm">{profile.partyName}</p>

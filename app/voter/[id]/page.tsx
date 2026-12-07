@@ -26,19 +26,28 @@ import {
   Palette,
   Check,
   Pencil,
+  Calendar,
+  Search,
   X,
 } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
+import { useUserRole } from '@/components/RoleGuard'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
 import { VoterRecordStatusSelect } from '@/components/VoterRecordStatusSelect'
+import { normalizeUserRole, type UserRole } from '@/lib/api-client'
+import { fieldExecutiveProfileQueryOptions } from '@/lib/field-executive-profile'
 import {
   createExecutiveVoterMismatch,
+  executiveEventsQueryOptions,
   type ExecutiveVoterMismatchInput,
   fieldExecutiveVoterDetailQueryOptions,
   FieldExecutiveVotersError,
+  incrementPrOfficeVisit,
+  recordExecutiveEventVisit,
   updateVoterCondition,
   updateVoterStatus,
   updateVoterVip,
+  voterVisitedEventsQueryOptions,
   type ExecutiveVoter,
   type ExecutiveVoterDetail,
 } from '@/lib/field-executive-voters'
@@ -101,6 +110,42 @@ function getVoterRecordStatus(value: string | null | undefined): VoterRecordStat
   return isVoterRecordStatus(normalized) ? normalized : 'active'
 }
 
+const PR_OFFICE_VISIT_REASONS = [
+  { value: 'Document Verification', label: 'Document Verification' },
+  { value: 'Grievance / Complaint', label: 'Grievance / Complaint' },
+  { value: 'Scheme / Welfare Inquiry', label: 'Scheme / Welfare Inquiry' },
+  { value: 'Voter ID / Roll Correction', label: 'Voter ID / Roll Correction' },
+  { value: 'Appointment / Meeting', label: 'Appointment / Meeting' },
+  { value: 'General Inquiry', label: 'General Inquiry' },
+  { value: 'other', label: 'Other' },
+] as const
+
+function getRoleVisitedInfo(
+  record: Pick<ExecutiveVoter, 'eventVisitCount' | 'visitedEventIds' | 'totalPrVisitCount'>,
+  role: UserRole | null,
+): { isVisited: boolean; label: string; shortLabel: string } | null {
+  if (role === 'event_executive') {
+    const visited =
+      (record.eventVisitCount ?? 0) > 0 || (record.visitedEventIds?.length ?? 0) > 0
+    return {
+      isVisited: visited,
+      label: visited ? 'Event Visited' : 'Event Not Visited',
+      shortLabel: visited ? 'Visited' : 'Not Visited',
+    }
+  }
+
+  if (role === 'pr_office_executive') {
+    const visited = (record.totalPrVisitCount ?? 0) > 0
+    return {
+      isVisited: visited,
+      label: visited ? 'PR Office Visited' : 'PR Office Not Visited',
+      shortLabel: visited ? 'Visited' : 'Not Visited',
+    }
+  }
+
+  return null
+}
+
 export default function VoterDetailsPage() {
   const params = useParams()
   const router = useRouter()
@@ -112,7 +157,7 @@ export default function VoterDetailsPage() {
         ? params.id[0]
         : ''
 
-  const [activeTab, setActiveTab] = useState<'person' | 'family'>('person')
+  const [activeTab, setActiveTab] = useState<'person' | 'family' | 'events'>('person')
   const [recordStatus, setRecordStatus] = useState<VoterRecordStatus>('active')
   const [conditionFeedbackError, setConditionFeedbackError] = useState<string | null>(null)
   const [familyConditionOverrides, setFamilyConditionOverrides] = useState<
@@ -134,10 +179,56 @@ export default function VoterDetailsPage() {
     },
   })
   const [statusFeedbackError, setStatusFeedbackError] = useState<string | null>(null)
+  const [eventVisitDialogOpen, setEventVisitDialogOpen] = useState(false)
+  const [eventSearch, setEventSearch] = useState('')
+  const [debouncedEventSearch, setDebouncedEventSearch] = useState('')
+  const [selectedEventId, setSelectedEventId] = useState<number | null>(null)
+  const [prVisitDialogOpen, setPrVisitDialogOpen] = useState(false)
+  const [selectedPrReason, setSelectedPrReason] = useState<string>(
+    PR_OFFICE_VISIT_REASONS[0].value,
+  )
+  const [customPrReason, setCustomPrReason] = useState('')
+  const [roleActionError, setRoleActionError] = useState<string | null>(null)
+  const [visitSuccessMessage, setVisitSuccessMessage] = useState<string | null>(null)
 
   const queryClient = useQueryClient()
+  const storedRole = useUserRole()
+  const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
+  const currentRole = normalizeUserRole(profileQuery.data?.role) ?? storedRole
+  const canChangeColor = currentRole === 'field_executive'
   const voterQuery = useQuery(fieldExecutiveVoterDetailQueryOptions(rawId))
   const voter = voterQuery.data
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedEventSearch(eventSearch.trim())
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [eventSearch])
+
+  useEffect(() => {
+    if (!visitSuccessMessage) return
+    const timer = window.setTimeout(() => {
+      setVisitSuccessMessage(null)
+    }, 4000)
+    return () => window.clearTimeout(timer)
+  }, [visitSuccessMessage])
+
+  const eventsQuery = useQuery(
+    executiveEventsQueryOptions(
+      debouncedEventSearch,
+      currentRole === 'event_executive' && eventVisitDialogOpen,
+    ),
+  )
+
+  const voterVisitedEventsQuery = useQuery(
+    voterVisitedEventsQueryOptions(
+      voter?.id ?? rawId,
+      currentRole === 'event_executive' && Boolean(voter?.id ?? rawId),
+    ),
+  )
+  const visitedEvents = voterVisitedEventsQuery.data?.events ?? []
+  const latestVisitedEvent = visitedEvents[0] ?? null
 
   const syncVoterDetailCache = (updated: ExecutiveVoterDetail) => {
     queryClient.setQueryData(
@@ -146,11 +237,46 @@ export default function VoterDetailsPage() {
     )
     void queryClient.invalidateQueries({ queryKey: ['field-executive-voters'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-voter-detail'] })
+    void queryClient.invalidateQueries({ queryKey: ['field-executive-voter-events'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-report-stats'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-visits-trend'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-ward-progress'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-voter-counts'] })
   }
+
+  const prVisitMutation = useMutation({
+    mutationFn: (reason?: string) => incrementPrOfficeVisit(voter?.id ?? rawId, reason),
+    onSuccess: (updated) => {
+      setRoleActionError(null)
+      setPrVisitDialogOpen(false)
+      setSelectedPrReason(PR_OFFICE_VISIT_REASONS[0].value)
+      setCustomPrReason('')
+      setVisitSuccessMessage('PR office visit recorded successfully.')
+      syncVoterDetailCache(updated)
+    },
+    onError: (error) => {
+      setRoleActionError(
+        error instanceof Error ? error.message : 'Failed to record PR office visit.',
+      )
+    },
+  })
+
+  const eventVisitMutation = useMutation({
+    mutationFn: (eventId: number) => recordExecutiveEventVisit(voter?.id ?? rawId, eventId),
+    onSuccess: (updated) => {
+      setRoleActionError(null)
+      setEventVisitDialogOpen(false)
+      setSelectedEventId(null)
+      setEventSearch('')
+      setVisitSuccessMessage('Event visit recorded successfully.')
+      syncVoterDetailCache(updated)
+    },
+    onError: (error) => {
+      setRoleActionError(
+        error instanceof Error ? error.message : 'Failed to record event visit.',
+      )
+    },
+  })
 
   const statusMutation = useMutation({
     mutationFn: (variables: {
@@ -339,7 +465,7 @@ export default function VoterDetailsPage() {
   }, [voter?.id, voter?.status, voter?.colorCode, voter?.isVip, voter?.voterCondition])
 
   const handleStatusChange = (colorId: string) => {
-    if (statusMutation.isPending) return
+    if (!canChangeColor || statusMutation.isPending) return
     if (!statusColors.some((item) => item.id === colorId)) return
 
     const previousColorId = selectedColorId
@@ -507,6 +633,38 @@ export default function VoterDetailsPage() {
   ]
   const currentStatus =
     statusColors.find((item) => item.id === selectedColorId) ?? statusColors[0]
+  const baseRoleVisitedInfo = getRoleVisitedInfo(voter, currentRole)
+  const roleVisitedInfo =
+    baseRoleVisitedInfo && currentRole === 'event_executive'
+      ? (() => {
+          const isVisited = baseRoleVisitedInfo.isVisited || visitedEvents.length > 0
+          return {
+            isVisited,
+            label: isVisited
+              ? latestVisitedEvent
+                ? `${t('Event Visited')}: ${latestVisitedEvent.eventName}`
+                : t('Event Visited')
+              : t('Event Not Visited'),
+            shortLabel: baseRoleVisitedInfo.shortLabel,
+          }
+        })()
+      : baseRoleVisitedInfo && currentRole === 'pr_office_executive'
+        ? (() => {
+            const prCount = voter.totalPrVisitCount ?? 0
+            return {
+              ...baseRoleVisitedInfo,
+              label:
+                prCount > 0
+                  ? `${t('PR Office Visited')} (${prCount})`
+                  : t('PR Office Not Visited'),
+            }
+          })()
+        : baseRoleVisitedInfo
+          ? {
+              ...baseRoleVisitedInfo,
+              label: t(baseRoleVisitedInfo.label),
+            }
+          : null
   const wardDisplay = [
     voter.wardName,
     voter.wardNo ? `Ward ${voter.wardNo}` : null,
@@ -540,6 +698,27 @@ export default function VoterDetailsPage() {
 
   return (
     <main className="print-receipt min-h-screen bg-[#f8f7f5] pb-24 text-[#282521] sm:pb-28">
+      {visitSuccessMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="print:hidden fixed left-1/2 top-3 z-[60] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900 shadow-lg sm:text-sm"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+            <span>{t(visitSuccessMessage)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setVisitSuccessMessage(null)}
+            aria-label={t('Close')}
+            className="rounded-lg p-1 text-emerald-700 transition hover:bg-emerald-100"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
       {/* Print Slips */}
       {printSlips.map((slip, index) => (
         <div
@@ -684,25 +863,32 @@ export default function VoterDetailsPage() {
                 <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl md:text-3xl">
                   {displayValue(voter.fullName)}
                 </h1>
-                <button
-                  type="button"
-                  onClick={() => setStatusDialogOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur transition hover:bg-white/30"
-                  title={t('Click to change status')}
-                >
-                  <span className={`size-2.5 rounded-full shadow-sm ${currentStatus.dotClass}`} />
-                  <span>{t(currentStatus.name)} ({t(currentStatus.label)})</span>
-                </button>
-                {voter.isVisited !== null && voter.isVisited !== undefined && (
+                {canChangeColor ? (
+                  <button
+                    type="button"
+                    onClick={() => setStatusDialogOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur transition hover:bg-white/30"
+                    title={t('Click to change status')}
+                  >
+                    <span className={`size-2.5 rounded-full shadow-sm ${currentStatus.dotClass}`} />
+                    <span>{t(currentStatus.name)} ({t(currentStatus.label)})</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
+                    <span className={`size-2.5 rounded-full shadow-sm ${currentStatus.dotClass}`} />
+                    <span>{t(currentStatus.name)} ({t(currentStatus.label)})</span>
+                  </span>
+                )}
+                {roleVisitedInfo && (
                   <span
                     className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
-                      voter.isVisited
+                      roleVisitedInfo.isVisited
                         ? 'bg-emerald-500/20 text-emerald-100 ring-emerald-300/40'
                         : 'bg-white/15 text-white/90 ring-white/25'
                     }`}
                   >
-                    {voter.isVisited ? <CheckCircle2 size={11} /> : <Clock size={11} />}
-                    <span>{voter.isVisited ? t('Visited') : t('Not Visited')}</span>
+                    {roleVisitedInfo.isVisited ? <CheckCircle2 size={11} /> : <Clock size={11} />}
+                    <span>{roleVisitedInfo.label}</span>
                   </span>
                 )}
               </div>
@@ -766,6 +952,29 @@ export default function VoterDetailsPage() {
                 {familyMembers.length}
               </span>
             </button>
+            {currentRole === 'event_executive' && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('events')}
+                className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
+                  activeTab === 'events'
+                    ? 'border-[#d95424] text-[#d95424]'
+                    : 'border-transparent text-[#7a746e] hover:text-[#282521]'
+                }`}
+              >
+                <Calendar size={15} />
+                <span>{t('Events')}</span>
+                <span
+                  className={`ml-1 rounded-full px-1.5 py-0.2 text-[10px] font-bold sm:px-2 sm:py-0.5 sm:text-xs ${
+                    activeTab === 'events'
+                      ? 'bg-[#ffe9dc] text-[#c4491c]'
+                      : 'bg-[#f0ebe5] text-[#7a746e]'
+                  }`}
+                >
+                  {visitedEvents.length || voter.eventVisitCount || 0}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Tab 1: Voter Profile, Ward & Family Info */}
@@ -883,16 +1092,14 @@ export default function VoterDetailsPage() {
                         )}
                       </dd>
                     </div>
-                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
-                      <dt className="text-[#88817a]">{t('Visited Status')}</dt>
-                      <dd className="font-medium text-[#282521] sm:text-right">
-                        {voter.isVisited === null || voter.isVisited === undefined
-                          ? '—'
-                          : voter.isVisited
-                            ? t('Visited')
-                            : t('Not Visited')}
-                      </dd>
-                    </div>
+                    {roleVisitedInfo && (
+                      <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                        <dt className="text-[#88817a]">{t('Visited Status')}</dt>
+                        <dd className="font-medium text-[#282521] sm:text-right">
+                          {roleVisitedInfo.label}
+                        </dd>
+                      </div>
+                    )}
                     <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
                       <dt className="text-[#88817a]">{t('VIP Status')}</dt>
                       <dd className="font-medium text-[#282521] sm:text-right">
@@ -903,7 +1110,58 @@ export default function VoterDetailsPage() {
                             : t('Standard')}
                       </dd>
                     </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('PR Office Visits')}</dt>
+                      <dd className="font-mono font-semibold text-[#282521] sm:text-right">
+                        {voter.totalPrVisitCount ?? 0}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:py-2.5">
+                      <dt className="text-[#88817a]">{t('Event Visits')}</dt>
+                      <dd className="font-mono font-semibold text-[#282521] sm:text-right">
+                        {voter.eventVisitCount ?? 0}
+                      </dd>
+                    </div>
                   </dl>
+                  {(currentRole === 'pr_office_executive' || currentRole === 'event_executive') && (
+                    <div className="mt-4 rounded-xl border border-[#f0dfd2] bg-white p-3.5">
+                      <p className="text-xs font-bold text-[#282521]">{t('Role-Based Actions')}</p>
+                      {currentRole === 'pr_office_executive' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRoleActionError(null)
+                            setPrVisitDialogOpen(true)
+                          }}
+                          className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#d95424] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719]"
+                        >
+                          <Building size={14} />
+                          <span>{t('Record PR Office Visit')}</span>
+                        </button>
+                      )}
+                      {currentRole === 'event_executive' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRoleActionError(null)
+                            setEventSearch('')
+                            setDebouncedEventSearch('')
+                            setEventVisitDialogOpen(true)
+                            void queryClient.invalidateQueries({ queryKey: ['field-executive-events'] })
+                          }}
+                          className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#d95424] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719]"
+                        >
+                          <Calendar size={14} />
+                          <span>{t('Select Event & Mark Visit')}</span>
+                        </button>
+                      )}
+                      {roleActionError && (
+                        <p role="alert" className="mt-2 text-[11px] font-medium text-rose-700">
+                          {roleActionError}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </section>
 
                 {/* Ward & Polling Details + Family Information */}
@@ -1091,7 +1349,7 @@ export default function VoterDetailsPage() {
                           <th className="px-4 py-3">{t('Relation')}</th>
                           <th className="px-4 py-3">{t('Serial')}</th>
                           <th className="px-4 py-3">{t('Status')}</th>
-                          <th className="px-4 py-3">{t('Visited')}</th>
+                          {roleVisitedInfo && <th className="px-4 py-3">{t('Visited')}</th>}
                           <th className="px-4 py-3">{t('VIP')}</th>
                         </tr>
                       </thead>
@@ -1168,13 +1426,11 @@ export default function VoterDetailsPage() {
                               <td className="px-4 py-3 capitalize text-[#3b3631]">
                                 {displayValue(member.status)}
                               </td>
-                              <td className="px-4 py-3 text-[#3b3631]">
-                                {member.isVisited === null || member.isVisited === undefined
-                                  ? '—'
-                                  : member.isVisited
-                                    ? t('Visited')
-                                    : t('Pending')}
-                              </td>
+                              {roleVisitedInfo && (
+                                <td className="px-4 py-3 text-[#3b3631]">
+                                  {t(getRoleVisitedInfo(member, currentRole)?.shortLabel ?? 'Not Visited')}
+                                </td>
+                              )}
                               <td className="px-4 py-3 text-[#3b3631]">
                                 {member.isVip === null || member.isVip === undefined
                                   ? '—'
@@ -1294,14 +1550,22 @@ export default function VoterDetailsPage() {
                               </p>
                             </div>
                             <div>
-                              <span className="text-[#968e85]">{t('Visited / VIP')}</span>
+                              <span className="text-[#968e85]">
+                                {roleVisitedInfo ? t('Visited / VIP') : t('VIP')}
+                              </span>
                               <p className="font-semibold text-[#282521]">
-                                {member.isVisited === null || member.isVisited === undefined
-                                  ? '—'
-                                  : member.isVisited
-                                    ? t('Visited')
-                                    : t('Pending')}
-                                {member.isVip ? ` · ${t('VIP')}` : ''}
+                                {roleVisitedInfo ? (
+                                  <>
+                                    {t(getRoleVisitedInfo(member, currentRole)?.shortLabel ?? 'Not Visited')}
+                                    {member.isVip ? ` · ${t('VIP')}` : ''}
+                                  </>
+                                ) : member.isVip === null || member.isVip === undefined ? (
+                                  '—'
+                                ) : member.isVip ? (
+                                  t('VIP')
+                                ) : (
+                                  t('No')
+                                )}
                               </p>
                             </div>
                           </div>
@@ -1310,6 +1574,138 @@ export default function VoterDetailsPage() {
                     })}
                   </div>
                 </>
+              )}
+            </div>
+          )}
+
+          {/* Tab 3: Events (Event Executive only) */}
+          {activeTab === 'events' && currentRole === 'event_executive' && (
+            <div className="p-4 sm:p-6 md:p-8">
+              <div className="mb-5 rounded-2xl border border-[#fae2d0] bg-gradient-to-r from-[#fff7f0] to-[#fbf8f5] p-4 sm:mb-6 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#282521] sm:text-base">
+                      {t('Visited Events')}
+                    </h2>
+                    <p className="mt-0.5 text-[11px] text-[#7f776e] sm:text-xs">
+                      {t('Events attended by {name}', {
+                        name: displayValue(voter.fullName),
+                      })}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#f0dfd2] bg-white px-2.5 py-1 text-xs font-semibold text-[#d95424] shadow-sm sm:px-3 sm:py-1.5">
+                      <Calendar size={13} /> {visitedEvents.length} {t('Events')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleActionError(null)
+                        setEventSearch('')
+                        setDebouncedEventSearch('')
+                        setEventVisitDialogOpen(true)
+                        void queryClient.invalidateQueries({ queryKey: ['field-executive-events'] })
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#d95424] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719]"
+                    >
+                      <CheckCircle2 size={13} />
+                      <span>{t('Mark Event Visit')}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {voterVisitedEventsQuery.isPending ? (
+                <div role="status" className="space-y-3">
+                  {[0, 1].map((item) => (
+                    <div
+                      key={item}
+                      className="h-24 animate-pulse rounded-2xl border border-[#ede9e3] bg-[#faf9f7]"
+                    />
+                  ))}
+                </div>
+              ) : voterVisitedEventsQuery.isError ? (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700"
+                >
+                  <span>{voterVisitedEventsQuery.error.message}</span>
+                  <button
+                    type="button"
+                    onClick={() => void voterVisitedEventsQuery.refetch()}
+                    className="shrink-0 font-bold text-[#d95424] hover:underline"
+                  >
+                    {t('Retry')}
+                  </button>
+                </div>
+              ) : visitedEvents.length === 0 ? (
+                <div className="flex flex-col items-center rounded-2xl border border-[#ede9e3] bg-[#faf9f7] px-6 py-12 text-center">
+                  <div className="mb-3 grid size-12 place-items-center rounded-2xl bg-[#fff3e9] text-[#dc6d32]">
+                    <Calendar size={21} />
+                  </div>
+                  <p className="text-sm font-semibold text-[#282521]">
+                    {t('No visited events yet')}
+                  </p>
+                  <p className="mt-1 text-xs text-[#89837b]">
+                    {t('You have not marked any events as visited yet.')}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid gap-3.5 sm:gap-4 md:grid-cols-2">
+                  {visitedEvents.map((ev, index) => (
+                    <article
+                      key={ev.id}
+                      className={`rounded-2xl border p-4 transition sm:p-5 ${
+                        index === 0
+                          ? 'border-[#d95424]/45 bg-[#fffbf8] shadow-sm'
+                          : 'border-[#ebe7e1] bg-white'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="truncate text-sm font-bold text-[#282521] sm:text-base">
+                            {ev.eventName}
+                          </h3>
+                          {ev.description && (
+                            <p className="mt-1 line-clamp-2 text-xs text-[#6e6861]">
+                              {ev.description}
+                            </p>
+                          )}
+                        </div>
+                        {index === 0 && (
+                          <span className="shrink-0 rounded-full bg-[#ffe9dc] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#c4491c]">
+                            {t('Latest')}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-3 space-y-1.5 border-t border-[#f2efeb] pt-2.5 text-xs text-[#6e6861]">
+                        {(ev.place || ev.location) && (
+                          <p className="flex items-center gap-1.5">
+                            <MapPin size={13} className="shrink-0 text-[#d95424]" />
+                            <span className="truncate">
+                              {[ev.place, ev.location].filter(Boolean).join(' · ')}
+                            </span>
+                          </p>
+                        )}
+                        {ev.eventDate && (
+                          <p className="flex items-center gap-1.5">
+                            <Calendar size={13} className="shrink-0 text-[#8a837c]" />
+                            <span>{ev.eventDate}</span>
+                          </p>
+                        )}
+                        {ev.visitedAt && (
+                          <p className="flex items-center gap-1.5 font-medium text-emerald-700">
+                            <CheckCircle2 size={13} className="shrink-0" />
+                            <span>
+                              {t('Visited on')}: {ev.visitedAt}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -1333,45 +1729,99 @@ export default function VoterDetailsPage() {
         className="print:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[#e7e2dc] bg-white/95 px-3.5 py-2.5 backdrop-blur-md shadow-[0_-8px_24px_rgba(40,30,20,0.08)] sm:px-6 sm:py-3"
       >
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 sm:gap-3">
-          {/* Current status display & trigger button */}
-          <button
-            type="button"
-            onClick={() => setStatusDialogOpen(true)}
-            className="group flex min-w-0 items-center gap-2 rounded-xl border border-[#ebe5de] bg-[#faf8f6] px-2.5 py-1.5 text-left transition hover:border-[#d95424]/50 hover:bg-[#fff9f5] sm:px-3.5 sm:py-2"
-          >
-            <span
-              className={`size-3.5 shrink-0 rounded-full shadow-inner ring-2 ring-white ${currentStatus.dotClass}`}
-            />
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8a837c] leading-none">
-                {t('Voter Status')}
-              </p>
-              <p className="mt-0.5 truncate text-xs font-bold text-[#282521] sm:text-sm">
-                {t(currentStatus.name)}
-                {currentStatus.name !== currentStatus.label && (
-                  <span className="font-medium text-[#79736d]">
-                    {' '}({t(currentStatus.label)})
-                  </span>
-                )}
-              </p>
-            </div>
-            <ChevronUp
-              size={14}
-              className="shrink-0 text-[#a09890] transition group-hover:text-[#d95424]"
-            />
-          </button>
-
-          {/* Action buttons: Change Color & Star Mark */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Current status display (clickable only for field_executive) */}
+          {canChangeColor ? (
             <button
               type="button"
               onClick={() => setStatusDialogOpen(true)}
-              className="flex items-center gap-1.5 rounded-xl border border-[#ebe5de] bg-white px-2.5 py-2 text-xs font-semibold text-[#3c3731] shadow-sm transition hover:border-[#d95424] hover:text-[#d95424] sm:px-4 sm:py-2.5 sm:text-sm"
+              className="group flex min-w-0 items-center gap-2 rounded-xl border border-[#ebe5de] bg-[#faf8f6] px-2.5 py-1.5 text-left transition hover:border-[#d95424]/50 hover:bg-[#fff9f5] sm:px-3.5 sm:py-2"
             >
-              <Palette size={15} className="text-[#d95424]" />
-              <span className="hidden sm:inline">{t('Change Color')}</span>
-              <span className="sm:hidden">{t('Status')}</span>
+              <span
+                className={`size-3.5 shrink-0 rounded-full shadow-inner ring-2 ring-white ${currentStatus.dotClass}`}
+              />
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8a837c] leading-none">
+                  {t('Voter Status')}
+                </p>
+                <p className="mt-0.5 truncate text-xs font-bold text-[#282521] sm:text-sm">
+                  {t(currentStatus.name)}
+                  {currentStatus.name !== currentStatus.label && (
+                    <span className="font-medium text-[#79736d]">
+                      {' '}({t(currentStatus.label)})
+                    </span>
+                  )}
+                </p>
+              </div>
+              <ChevronUp
+                size={14}
+                className="shrink-0 text-[#a09890] transition group-hover:text-[#d95424]"
+              />
             </button>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[#ebe5de] bg-[#faf8f6] px-2.5 py-1.5 text-left sm:px-3.5 sm:py-2">
+              <span
+                className={`size-3.5 shrink-0 rounded-full shadow-inner ring-2 ring-white ${currentStatus.dotClass}`}
+              />
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8a837c] leading-none">
+                  {t('Voter Status')}
+                </p>
+                <p className="mt-0.5 truncate text-xs font-bold text-[#282521] sm:text-sm">
+                  {t(currentStatus.name)}
+                  {currentStatus.name !== currentStatus.label && (
+                    <span className="font-medium text-[#79736d]">
+                      {' '}({t(currentStatus.label)})
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Action buttons: Visit (pr_office_executive), Visited (event_executive), Change Color (field_executive) & Star Mark */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {currentRole === 'pr_office_executive' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRoleActionError(null)
+                  setPrVisitDialogOpen(true)
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-[#d95424] px-2.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719] sm:px-4 sm:py-2.5 sm:text-sm"
+              >
+                <Building size={15} />
+                <span>{t('Visit')}</span>
+              </button>
+            )}
+
+            {currentRole === 'event_executive' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRoleActionError(null)
+                  setEventSearch('')
+                  setDebouncedEventSearch('')
+                  setEventVisitDialogOpen(true)
+                  void queryClient.invalidateQueries({ queryKey: ['field-executive-events'] })
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-[#d95424] px-2.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719] sm:px-4 sm:py-2.5 sm:text-sm"
+              >
+                <CheckCircle2 size={15} />
+                <span>{t('Visited')}</span>
+              </button>
+            )}
+
+            {canChangeColor && (
+              <button
+                type="button"
+                onClick={() => setStatusDialogOpen(true)}
+                className="flex items-center gap-1.5 rounded-xl border border-[#ebe5de] bg-white px-2.5 py-2 text-xs font-semibold text-[#3c3731] shadow-sm transition hover:border-[#d95424] hover:text-[#d95424] sm:px-4 sm:py-2.5 sm:text-sm"
+              >
+                <Palette size={15} className="text-[#d95424]" />
+                <span className="hidden sm:inline">{t('Change Color')}</span>
+                <span className="sm:hidden">{t('Status')}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1396,8 +1846,325 @@ export default function VoterDetailsPage() {
         </div>
       </nav>
 
+      {/* PR Office Visit Dialog for PR Office Executive */}
+      {prVisitDialogOpen && currentRole === 'pr_office_executive' && (
+        <div
+          className="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm transition-opacity"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pr-visit-dialog-title"
+          onClick={() => setPrVisitDialogOpen(false)}
+        >
+          <div
+            className="flex max-h-[88vh] w-full max-w-md flex-col rounded-3xl border border-[#ebe5de] bg-white p-5 shadow-2xl sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#f0ede8] pb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <div className="grid size-8 place-items-center rounded-xl bg-[#fff3e9] text-[#d95424]">
+                    <Building size={18} />
+                  </div>
+                  <h2
+                    id="pr-visit-dialog-title"
+                    className="text-base font-bold text-[#282521] sm:text-lg"
+                  >
+                    {t('Record PR Office Visit')}
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs text-[#79736d]">
+                  {t("Select a reason for {name}'s PR office visit.", {
+                    name: displayValue(voter.fullName),
+                  })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrVisitDialogOpen(false)}
+                aria-label={t('Close dialog')}
+                className="grid size-8 place-items-center rounded-full text-[#8a837c] transition hover:bg-[#f5f2ed] hover:text-[#282521]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const resolvedReason =
+                  selectedPrReason === 'other' ? customPrReason.trim() : selectedPrReason
+                if (!resolvedReason) {
+                  setRoleActionError(t('Please enter a reason.'))
+                  return
+                }
+                setRoleActionError(null)
+                prVisitMutation.mutate(resolvedReason)
+              }}
+              className="mt-4 space-y-4"
+            >
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-[#514a43]">
+                  {t('Reason for Visit')}
+                </label>
+                <ThemedDropdown
+                  label={t('Reason for Visit')}
+                  value={selectedPrReason}
+                  options={PR_OFFICE_VISIT_REASONS.map((item) => ({
+                    value: item.value,
+                    label: t(item.label),
+                  }))}
+                  onChange={(value) => {
+                    setSelectedPrReason(value)
+                    setRoleActionError(null)
+                  }}
+                  containerClassName="w-full"
+                  triggerClassName="w-full justify-between"
+                  menuClassName="w-full"
+                />
+              </div>
+
+              {selectedPrReason === 'other' && (
+                <div>
+                  <label
+                    htmlFor="custom-pr-reason"
+                    className="mb-1.5 block text-xs font-semibold text-[#514a43]"
+                  >
+                    {t('Other Reason')}
+                  </label>
+                  <input
+                    id="custom-pr-reason"
+                    type="text"
+                    value={customPrReason}
+                    onChange={(e) => {
+                      setCustomPrReason(e.target.value)
+                      setRoleActionError(null)
+                    }}
+                    placeholder={t('Enter reason for visit...')}
+                    className="h-10 w-full rounded-xl border border-[#e7e2dc] bg-[#faf9f7] px-3 text-xs text-[#282521] outline-none focus:border-[#d95424] sm:text-sm"
+                  />
+                </div>
+              )}
+
+              {roleActionError && (
+                <p
+                  role="alert"
+                  className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+                >
+                  {roleActionError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 border-t border-[#f0ede8] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setPrVisitDialogOpen(false)}
+                  className="rounded-xl border border-[#e7e2dc] px-4 py-2.5 text-xs font-semibold text-[#5a534c] hover:bg-[#faf8f5] sm:text-sm"
+                >
+                  {t('Cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    prVisitMutation.isPending ||
+                    (selectedPrReason === 'other' && !customPrReason.trim())
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#d95424] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719] disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+                >
+                  <CheckCircle2 size={15} />
+                  <span>
+                    {prVisitMutation.isPending ? t('Recording...') : t('Mark Visit')}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Active Event List Dialog for Event Executive */}
+      {eventVisitDialogOpen && currentRole === 'event_executive' && (
+        <div
+          className="print:hidden fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm transition-opacity sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="active-events-dialog-title"
+          onClick={() => setEventVisitDialogOpen(false)}
+        >
+          <div
+            className="flex max-h-[88vh] w-full max-w-lg flex-col rounded-t-3xl border border-[#ebe5de] bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#f0ede8] pb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <div className="grid size-8 place-items-center rounded-xl bg-[#fff3e9] text-[#d95424]">
+                    <Calendar size={18} />
+                  </div>
+                  <h2
+                    id="active-events-dialog-title"
+                    className="text-base font-bold text-[#282521] sm:text-lg"
+                  >
+                    {t('Select Active Event')}
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs text-[#79736d]">
+                  {t("Choose an active event to mark {name}'s visit.", {
+                    name: displayValue(voter.fullName),
+                  })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEventVisitDialogOpen(false)}
+                aria-label={t('Close dialog')}
+                className="grid size-8 place-items-center rounded-full text-[#8a837c] transition hover:bg-[#f5f2ed] hover:text-[#282521]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="relative mt-4">
+              <Search
+                size={15}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8a837c]"
+              />
+              <input
+                type="search"
+                value={eventSearch}
+                onChange={(e) => setEventSearch(e.target.value)}
+                placeholder={t('Search active events...')}
+                className="h-10 w-full rounded-xl border border-[#e7e2dc] bg-[#faf9f7] pl-9 pr-3 text-xs text-[#282521] outline-none focus:border-[#d95424] sm:text-sm"
+              />
+            </div>
+
+            <div className="mt-3 min-h-[160px] flex-1 space-y-2 overflow-y-auto pr-0.5">
+              {eventsQuery.isPending ? (
+                <div role="status" className="space-y-2 py-2">
+                  <p className="text-xs text-[#79736d]">{t('Loading active events...')}</p>
+                  {[0, 1, 2].map((item) => (
+                    <div
+                      key={item}
+                      className="h-12 animate-pulse rounded-xl border border-[#ede9e3] bg-[#faf9f7]"
+                    />
+                  ))}
+                </div>
+              ) : eventsQuery.isError ? (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700"
+                >
+                  <span>{eventsQuery.error.message}</span>
+                  {eventsQuery.error.status === 401 ? (
+                    <Link href="/login" className="shrink-0 font-bold text-[#d95424] hover:underline">
+                      {t('Login')}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void eventsQuery.refetch()}
+                      className="shrink-0 font-bold text-[#d95424] hover:underline"
+                    >
+                      {t('Retry')}
+                    </button>
+                  )}
+                </div>
+              ) : (eventsQuery.data?.length ?? 0) === 0 ? (
+                <p className="py-10 text-center text-xs text-[#79736d]">
+                  {t('No active events found.')}
+                </p>
+              ) : (
+                eventsQuery.data?.map((ev) => {
+                  const isSelected = selectedEventId === ev.id
+                  const isAlreadyVisited = voter.visitedEventIds?.includes(ev.id) ?? false
+                  const eventMeta = [ev.place, ev.location, ev.eventDate]
+                    .filter(Boolean)
+                    .join(' · ')
+                  return (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        setSelectedEventId(ev.id)
+                        setRoleActionError(null)
+                      }}
+                      className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition ${
+                        isSelected
+                          ? 'border-[#d95424] bg-[#fff7f0] ring-1 ring-[#d95424]'
+                          : 'border-[#ebe5de] bg-white hover:border-[#d95424]/40 hover:bg-[#fffbf8]'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-xs font-bold text-[#282521] sm:text-sm">
+                            {ev.eventName}
+                          </span>
+                          {isAlreadyVisited && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                              <CheckCircle2 size={10} />
+                              {t('Already Visited')}
+                            </span>
+                          )}
+                        </div>
+                        {eventMeta && (
+                          <p className="mt-0.5 truncate text-[11px] text-[#79736d]">{eventMeta}</p>
+                        )}
+                      </div>
+                      <span
+                        className={`grid size-5 shrink-0 place-items-center rounded-full border ${
+                          isSelected
+                            ? 'border-[#d95424] bg-[#d95424] text-white'
+                            : 'border-[#d6cfc7] bg-white'
+                        }`}
+                      >
+                        {isSelected && <Check size={12} />}
+                      </span>
+                    </button>
+                  )
+                })
+              )}
+            </div>
+
+            {roleActionError && (
+              <p
+                role="alert"
+                className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+              >
+                {roleActionError}
+              </p>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-[#f0ede8] pt-3">
+              <button
+                type="button"
+                onClick={() => setEventVisitDialogOpen(false)}
+                className="rounded-xl border border-[#e7e2dc] px-4 py-2.5 text-xs font-semibold text-[#5a534c] hover:bg-[#faf8f5] sm:text-sm"
+              >
+                {t('Cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={!selectedEventId || eventVisitMutation.isPending}
+                onClick={() => {
+                  if (selectedEventId) {
+                    eventVisitMutation.mutate(selectedEventId)
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#d95424] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719] disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+              >
+                <CheckCircle2 size={15} />
+                <span>
+                  {eventVisitMutation.isPending ? t('Recording...') : t('Mark Visit')}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Status Colors Dialog / Modal */}
-      {statusDialogOpen && (
+      {statusDialogOpen && canChangeColor && (
         <div
           className="print:hidden fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm transition-opacity sm:items-center sm:p-4"
           role="dialog"

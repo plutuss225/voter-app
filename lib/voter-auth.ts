@@ -1,8 +1,10 @@
 import { queryOptions } from '@tanstack/react-query'
 import {
+  clearStoredUserRole,
   getBackendUrl,
   getStoredVoterToken,
   getVoterAuthHeaders,
+  setStoredUserRole,
   voterTokenStorageKey,
 } from '@/lib/api-client'
 
@@ -108,6 +110,7 @@ export async function loginVoter(voterId: string): Promise<{ token: string; vote
   }
 
   window.localStorage.setItem(voterTokenStorageKey, body.token)
+  setStoredUserRole('role' in body && body.role ? body.role : 'voter')
   const voter =
     'voter' in body && typeof body.voter === 'object' && body.voter !== null
       ? (body.voter as VoterProfile)
@@ -119,6 +122,7 @@ export async function loginVoter(voterId: string): Promise<{ token: string; vote
 export function logoutVoter() {
   if (typeof window !== 'undefined') {
     window.localStorage.removeItem(voterTokenStorageKey)
+    clearStoredUserRole()
   }
 }
 

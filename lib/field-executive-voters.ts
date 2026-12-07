@@ -1,5 +1,9 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
-import { getBackendUrl, getStoredLanguage } from '@/lib/api-client'
+import {
+  clearExecutiveAuthStorage,
+  getBackendUrl,
+  getStoredLanguage,
+} from '@/lib/api-client'
 import { fieldExecutiveTokenStorageKey } from '@/lib/field-executive-party'
 
 export interface ExecutiveVoterFamily {
@@ -40,6 +44,10 @@ export interface ExecutiveVoter {
   voterCondition?: string | null
   isVisited?: boolean | null
   isVip?: boolean | null
+  totalPrVisitCount?: number | null
+  prVisitReasons?: string[]
+  eventVisitCount?: number | null
+  visitedEventIds?: number[]
   family?: ExecutiveVoterFamily | null
   createdAt?: string | null
 }
@@ -57,6 +65,27 @@ export interface ExecutiveVoterWardInfo {
   partyCode?: string | null
   wardNo?: string | null
   wardName?: string | null
+}
+
+export interface ExecutiveEventOption {
+  id: number
+  partyId?: number | null
+  partyCode?: string | null
+  eventName: string
+  place?: string | null
+  location?: string | null
+  eventDate?: string | null
+  description?: string | null
+  visitedAt?: string | null
+}
+
+export type VoterVisitedEvent = ExecutiveEventOption
+
+export interface VoterVisitedEventsResponse {
+  voterId: number | string
+  eventVisitCount: number
+  visitedEventIds: number[]
+  events: VoterVisitedEvent[]
 }
 
 export interface ScrollPaginationMeta {
@@ -185,6 +214,18 @@ function normalizeVoter(raw: unknown): ExecutiveVoter | null {
     voterCondition: toOptionalString(raw.voterCondition),
     isVisited: typeof raw.isVisited === 'boolean' ? raw.isVisited : null,
     isVip: typeof raw.isVip === 'boolean' ? raw.isVip : null,
+    totalPrVisitCount: toOptionalNumber(raw.total_pr_visit_count ?? raw.totalPrVisitCount),
+    prVisitReasons: Array.isArray(raw.pr_visit_reasons ?? raw.prVisitReasons)
+      ? ((raw.pr_visit_reasons ?? raw.prVisitReasons) as unknown[])
+          .map((item) => toOptionalString(item))
+          .filter((item): item is string => Boolean(item && item.trim()))
+      : undefined,
+    eventVisitCount: toOptionalNumber(raw.event_visit_count ?? raw.eventVisitCount),
+    visitedEventIds: Array.isArray(raw.visited_event_ids ?? raw.visitedEventIds)
+      ? ((raw.visited_event_ids ?? raw.visitedEventIds) as unknown[])
+          .map((item) => toOptionalNumber(item))
+          .filter((item): item is number => item !== null && Number.isInteger(item) && item > 0)
+      : undefined,
     family,
     createdAt: toOptionalString(raw.createdAt),
   }
@@ -310,7 +351,7 @@ export async function fetchExecutiveVotersPage(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+      clearExecutiveAuthStorage()
     }
 
     throw new FieldExecutiveVotersError(
@@ -455,7 +496,7 @@ export async function getVoterDetails(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+      clearExecutiveAuthStorage()
     }
 
     throw new FieldExecutiveVotersError(
@@ -580,7 +621,7 @@ export async function updateVoterStatus(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+      clearExecutiveAuthStorage()
     }
     throw new FieldExecutiveVotersError(
       getErrorMessage(responseBody) ??
@@ -634,7 +675,7 @@ export async function updateVoterVip(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+      clearExecutiveAuthStorage()
     }
     throw new FieldExecutiveVotersError(
       getErrorMessage(responseBody) ??
@@ -690,7 +731,7 @@ export async function updateVoterCondition(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+      clearExecutiveAuthStorage()
     }
     throw new FieldExecutiveVotersError(
       getErrorMessage(responseBody) ??
@@ -771,4 +812,271 @@ export async function createExecutiveVoterMismatch(
   }
 
   return body
+}
+
+async function patchExecutiveVoterVisit(
+  path: string,
+  serviceLabel: string,
+  payload?: Record<string, unknown>,
+): Promise<ExecutiveVoterDetail> {
+  let response: Response
+  try {
+    response = await fetch(getBackendUrl(path), {
+      method: 'PATCH',
+      headers: {
+        ...getAuthHeaders(),
+        ...(payload ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
+      cache: 'no-store',
+    })
+  } catch {
+    throw new FieldExecutiveVotersError(`Unable to reach the ${serviceLabel} service.`, 502)
+  }
+
+  let responseBody: unknown
+  try {
+    responseBody = await response.json()
+  } catch {
+    throw new FieldExecutiveVotersError(
+      `The ${serviceLabel} service returned an invalid response.`,
+      response.status,
+    )
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      clearExecutiveAuthStorage()
+    }
+    throw new FieldExecutiveVotersError(
+      getErrorMessage(responseBody) ??
+        `Could not update ${serviceLabel} (status ${response.status}).`,
+      response.status,
+    )
+  }
+
+  return parseVoterDetailPayload(responseBody)
+}
+
+export async function incrementPrOfficeVisit(
+  id: string | number,
+  reason?: string,
+): Promise<ExecutiveVoterDetail> {
+  const voterId = String(id ?? '').trim()
+  if (!voterId) {
+    throw new FieldExecutiveVotersError('Voter ID is required.', 400)
+  }
+  const trimmedReason = typeof reason === 'string' ? reason.trim() : ''
+  const payload = trimmedReason ? { reason: trimmedReason } : undefined
+  return patchExecutiveVoterVisit(
+    `/field-executives/voters/${encodeURIComponent(voterId)}/pr-office-visit`,
+    'PR office visit',
+    payload,
+  )
+}
+
+export async function recordExecutiveEventVisit(
+  id: string | number,
+  eventId?: number,
+): Promise<ExecutiveVoterDetail> {
+  const voterId = String(id ?? '').trim()
+  if (!voterId) {
+    throw new FieldExecutiveVotersError('Voter ID is required.', 400)
+  }
+  const payload =
+    typeof eventId === 'number' && Number.isInteger(eventId) && eventId > 0
+      ? { eventId }
+      : undefined
+  return patchExecutiveVoterVisit(
+    `/field-executives/voters/${encodeURIComponent(voterId)}/event-visit`,
+    'event visit',
+    payload,
+  )
+}
+
+function normalizeExecutiveEvent(raw: unknown): ExecutiveEventOption | null {
+  if (!isRecord(raw)) return null
+  const id = toOptionalNumber(raw.id)
+  if (id === null || !Number.isInteger(id) || id <= 0) return null
+  const eventName =
+    toOptionalString(raw.eventName) ?? toOptionalString(raw.name) ?? `Event #${id}`
+
+  return {
+    id,
+    partyId: toOptionalNumber(raw.partyId),
+    partyCode: toOptionalString(raw.partyCode),
+    eventName,
+    place: toOptionalString(raw.place),
+    location: toOptionalString(raw.location),
+    eventDate: toOptionalString(raw.eventDate),
+    description: toOptionalString(raw.description),
+    visitedAt: toOptionalString(raw.visitedAt),
+  }
+}
+
+export async function fetchExecutiveEvents(
+  search?: string,
+  signal?: AbortSignal,
+): Promise<ExecutiveEventOption[]> {
+  const params = new URLSearchParams()
+  if (search?.trim()) {
+    params.set('search', search.trim())
+  }
+  const qs = params.toString()
+
+  let response: Response
+  try {
+    response = await fetch(getBackendUrl(`/field-executives/events${qs ? `?${qs}` : ''}`), {
+      headers: getAuthHeaders(),
+      cache: 'no-store',
+      signal,
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error
+    }
+    throw new FieldExecutiveVotersError('Unable to reach the events service.', 502)
+  }
+
+  let responseBody: unknown
+  try {
+    responseBody = await response.json()
+  } catch {
+    throw new FieldExecutiveVotersError(
+      'The events service returned an invalid response.',
+      response.status,
+    )
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      clearExecutiveAuthStorage()
+    }
+    throw new FieldExecutiveVotersError(
+      getErrorMessage(responseBody) ??
+        `Could not load active events (status ${response.status}).`,
+      response.status,
+    )
+  }
+
+  const rawEvents = isRecord(responseBody)
+    ? Array.isArray(responseBody.events)
+      ? responseBody.events
+      : Array.isArray(responseBody.data)
+        ? responseBody.data
+        : []
+    : Array.isArray(responseBody)
+      ? responseBody
+      : []
+
+  return rawEvents
+    .map(normalizeExecutiveEvent)
+    .filter((item): item is ExecutiveEventOption => item !== null)
+}
+
+export function executiveEventsQueryOptions(search?: string, enabled = true) {
+  const trimmedSearch = search?.trim() ?? ''
+  return queryOptions<ExecutiveEventOption[], FieldExecutiveVotersError>({
+    queryKey: ['field-executive-events', trimmedSearch] as const,
+    enabled,
+    queryFn: ({ signal }) => fetchExecutiveEvents(trimmedSearch, signal),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    retry: (failureCount, error) =>
+      !(
+        error instanceof FieldExecutiveVotersError &&
+        (error.status === 401 || error.status === 403)
+      ) && failureCount < 1,
+  })
+}
+
+export async function fetchVoterVisitedEvents(
+  id: string | number,
+  signal?: AbortSignal,
+): Promise<VoterVisitedEventsResponse> {
+  const voterId = String(id ?? '').trim()
+  if (!voterId) {
+    throw new FieldExecutiveVotersError('Voter ID is required.', 400)
+  }
+
+  let response: Response
+  try {
+    response = await fetch(
+      getBackendUrl(`/field-executives/voters/${encodeURIComponent(voterId)}/events`),
+      {
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+        signal,
+      },
+    )
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error
+    }
+    throw new FieldExecutiveVotersError('Unable to reach the voter events service.', 502)
+  }
+
+  let responseBody: unknown
+  try {
+    responseBody = await response.json()
+  } catch {
+    throw new FieldExecutiveVotersError(
+      'The voter events service returned an invalid response.',
+      response.status,
+    )
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      clearExecutiveAuthStorage()
+    }
+    throw new FieldExecutiveVotersError(
+      getErrorMessage(responseBody) ??
+        `Could not load visited events (status ${response.status}).`,
+      response.status,
+    )
+  }
+
+  const record = isRecord(responseBody) ? responseBody : {}
+  const rawEvents = Array.isArray(record.events)
+    ? record.events
+    : Array.isArray(record.data)
+      ? record.data
+      : []
+  const events = rawEvents
+    .map(normalizeExecutiveEvent)
+    .filter((item): item is VoterVisitedEvent => item !== null)
+
+  const visitedEventIds = Array.isArray(record.visited_event_ids ?? record.visitedEventIds)
+    ? ((record.visited_event_ids ?? record.visitedEventIds) as unknown[])
+        .map((item) => toOptionalNumber(item))
+        .filter((item): item is number => item !== null && Number.isInteger(item) && item > 0)
+    : events.map((ev) => ev.id)
+
+  return {
+    voterId: (record.voterId as number | string | undefined) ?? voterId,
+    eventVisitCount:
+      toOptionalNumber(record.event_visit_count ?? record.eventVisitCount) ?? events.length,
+    visitedEventIds,
+    events,
+  }
+}
+
+export function voterVisitedEventsQueryOptions(id: string | number, enabled = true) {
+  const voterId = String(id ?? '').trim()
+  return queryOptions<VoterVisitedEventsResponse, FieldExecutiveVotersError>({
+    queryKey: ['field-executive-voter-events', voterId] as const,
+    enabled: Boolean(voterId) && enabled,
+    queryFn: ({ signal }) => fetchVoterVisitedEvents(voterId, signal),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    retry: (failureCount, error) =>
+      !(
+        error instanceof FieldExecutiveVotersError &&
+        (error.status === 400 ||
+          error.status === 401 ||
+          error.status === 403 ||
+          error.status === 404)
+      ) && failureCount < 1,
+  })
 }

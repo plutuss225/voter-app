@@ -7,14 +7,18 @@ import { useQuery } from '@tanstack/react-query'
 import BottomNav from '@/components/BottomNav'
 import { FieldExecutiveWelcome } from '@/components/FieldExecutiveWelcome'
 import { useLanguage } from '@/components/LanguageProvider'
-import { useRequireExecutive } from '@/components/RoleGuard'
+import { useRequireExecutive, useUserRole } from '@/components/RoleGuard'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
+import { normalizeUserRole } from '@/lib/api-client'
 import {
   FieldExecutivePartyError,
   fieldExecutivePartyQueryOptions,
 } from '@/lib/field-executive-party'
+import { fieldExecutiveProfileQueryOptions } from '@/lib/field-executive-profile'
 import {
+  executiveDailyVisitsTrendQueryOptions,
   executiveWardVoterStatusCountsQueryOptions,
+  FieldExecutiveReportError,
   fieldExecutiveVoterCountsQueryOptions,
 } from '@/lib/field-executive-reports'
 import { FieldExecutiveVotersError } from '@/lib/field-executive-voters'
@@ -38,6 +42,13 @@ export default function HomePage() {
   const [showReportsModal, setShowReportsModal] = useState(false)
   const [selectedWard, setSelectedWard] = useState('')
 
+  const storedRole = useUserRole()
+  const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
+  const currentRole = normalizeUserRole(profileQuery.data?.role) ?? storedRole
+  const isDailyTrendRole =
+    currentRole === 'pr_office_executive' || currentRole === 'event_executive'
+
+  const dailyTrendQuery = useQuery(executiveDailyVisitsTrendQueryOptions(isDailyTrendRole))
   const voterCountsQuery = useQuery(fieldExecutiveVoterCountsQueryOptions())
   const partyQuery = useQuery(fieldExecutivePartyQueryOptions)
 
@@ -104,6 +115,21 @@ export default function HomePage() {
     wardVoterStatusQuery.isError &&
     wardVoterStatusQuery.error instanceof FieldExecutiveVotersError &&
     wardVoterStatusQuery.error.status === 401
+  const isDailyTrendAuthError =
+    dailyTrendQuery.isError &&
+    dailyTrendQuery.error instanceof FieldExecutiveReportError &&
+    dailyTrendQuery.error.status === 401
+  const dailyTrend = dailyTrendQuery.data
+  const dailyTrendItems = dailyTrend?.trend ?? []
+  const dailyTrendMax = Math.max(5, ...dailyTrendItems.map((item) => item.count))
+  const dailyTrendGroupWidth =
+    dailyTrendItems.length > 0 ? (plotRight - plotLeft) / dailyTrendItems.length : plotRight - plotLeft
+  const dailyTrendPoints = dailyTrendItems.map((item, index) => {
+    const x = plotLeft + dailyTrendGroupWidth * (index + 0.5)
+    const height = (item.count / dailyTrendMax) * plotHeight
+    const y = plotBottom - height
+    return { ...item, x, y, height }
+  })
 
   return (
     <main className="min-h-screen bg-[#f8f7f5] pb-28 text-[#282521] md:pb-16">
@@ -319,10 +345,191 @@ export default function HomePage() {
               </div>
             </div>
 
-            <section
-              aria-labelledby="ward-voter-status-heading"
-              className="overflow-hidden rounded-2xl border border-[#ebe5de] bg-white p-4 shadow-sm sm:p-5"
-            >
+            {isDailyTrendRole ? (
+              <section
+                aria-labelledby="daily-visits-trend-heading"
+                className="overflow-hidden rounded-2xl border border-[#ebe5de] bg-white p-4 shadow-sm sm:p-5"
+              >
+                <div>
+                  <h2
+                    id="daily-visits-trend-heading"
+                    className="text-sm font-bold tracking-tight text-[#282521] sm:text-base"
+                  >
+                    {currentRole === 'pr_office_executive'
+                      ? t('PR Office Visits Trend')
+                      : t('Event Visits Trend')}
+                  </h2>
+                  <p className="mt-1 text-[11px] leading-relaxed text-[#817970] sm:text-xs">
+                    {currentRole === 'pr_office_executive'
+                      ? t('Day-wise PR office visits (Sun – Sat)')
+                      : t('Day-wise event visits (Sun – Sat)')}
+                  </p>
+                </div>
+
+                <div className="mt-3 w-full">
+                  {dailyTrendQuery.isPending ? (
+                    <div
+                      role="status"
+                      aria-label={t('Loading daily visit trend')}
+                      className="h-[180px] w-full animate-pulse rounded-xl bg-[#f5f2ed]"
+                    />
+                  ) : dailyTrendQuery.isError ? (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700"
+                    >
+                      <span>{dailyTrendQuery.error.message}</span>
+                      {isDailyTrendAuthError ? (
+                        <Link href="/login" className="shrink-0 font-bold text-[#d95424] hover:underline">
+                          {t('Login')}
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void dailyTrendQuery.refetch()}
+                          className="shrink-0 font-bold text-[#d95424] hover:underline"
+                        >
+                          {t('Retry')}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <svg
+                      viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                      className="block h-auto w-full"
+                      role="img"
+                      aria-labelledby="daily-visits-trend-svg-title"
+                      aria-describedby="daily-visits-trend-svg-description"
+                    >
+                      <title id="daily-visits-trend-svg-title">
+                        {currentRole === 'pr_office_executive'
+                          ? t('PR Office Visits Trend')
+                          : t('Event Visits Trend')}
+                      </title>
+                      <desc id="daily-visits-trend-svg-description">
+                        {currentRole === 'pr_office_executive'
+                          ? t('Day-wise PR office visits (Sun – Sat)')
+                          : t('Day-wise event visits (Sun – Sat)')}
+                      </desc>
+
+                      {chartTickFractions.map((fraction) => {
+                        const tick = Math.round(dailyTrendMax * fraction)
+                        const y = plotBottom - fraction * plotHeight
+                        return (
+                          <g key={fraction}>
+                            <line
+                              x1={plotLeft}
+                              y1={y}
+                              x2={plotRight}
+                              y2={y}
+                              stroke="#eee9e3"
+                              strokeWidth="1"
+                            />
+                            <text
+                              x={plotLeft - 8}
+                              y={y + 4}
+                              textAnchor="end"
+                              className="fill-[#9a938b] text-[10px]"
+                            >
+                              {formatCount(tick)}
+                            </text>
+                          </g>
+                        )
+                      })}
+
+                      <text
+                        x={12}
+                        y={(plotTop + plotBottom) / 2}
+                        textAnchor="middle"
+                        transform={`rotate(-90 12 ${(plotTop + plotBottom) / 2})`}
+                        className="fill-[#79736d] text-[10px] font-semibold"
+                      >
+                        {t('Number of Visits')}
+                      </text>
+
+                      {dailyTrendPoints.map((point) => (
+                        <g key={point.day}>
+                          {point.count > 0 && (
+                            <rect
+                              x={point.x - Math.min(28, dailyTrendGroupWidth * 0.5) / 2}
+                              y={point.y}
+                              width={Math.min(28, dailyTrendGroupWidth * 0.5)}
+                              height={point.height}
+                              rx="4"
+                              fill="#fed7aa"
+                            >
+                              <title>
+                                {`${t(point.day)}: ${formatCount(point.count)}`}
+                              </title>
+                            </rect>
+                          )}
+                          <text
+                            x={point.x}
+                            y={plotBottom + 18}
+                            textAnchor="middle"
+                            className="fill-[#344054] text-[10px] font-semibold"
+                          >
+                            {t(point.shortDay)}
+                          </text>
+                        </g>
+                      ))}
+
+                      {dailyTrendPoints.length > 1 && (
+                        <polyline
+                          fill="none"
+                          stroke="#ea580c"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={dailyTrendPoints.map((p) => `${p.x},${p.y}`).join(' ')}
+                        />
+                      )}
+
+                      {dailyTrendPoints.map((point) => (
+                        <g key={`${point.day}-dot`}>
+                          <circle
+                            cx={point.x}
+                            cy={point.y}
+                            r="3.5"
+                            fill="#ea580c"
+                            stroke="#ffffff"
+                            strokeWidth="1.5"
+                          >
+                            <title>
+                              {`${t(point.day)}: ${formatCount(point.count)}`}
+                            </title>
+                          </circle>
+                          <text
+                            x={point.x}
+                            y={Math.max(12, point.y - 7)}
+                            textAnchor="middle"
+                            className="fill-[#282521] text-[9px] font-bold"
+                          >
+                            {formatCount(point.count)}
+                          </text>
+                        </g>
+                      ))}
+                    </svg>
+                  )}
+                </div>
+
+                {dailyTrend && (
+                  <div
+                    aria-live="polite"
+                    className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#fae4d4] bg-[#fff7f0] px-3 py-2.5"
+                  >
+                    <p className="text-xs font-semibold text-[#5f5952]">{t('Total Visits')}</p>
+                    <strong className="text-sm text-[#282521]">
+                      {formatCount(dailyTrend.totalVisits)}
+                    </strong>
+                  </div>
+                )}
+              </section>
+            ) : (
+              <section
+                aria-labelledby="ward-voter-status-heading"
+                className="overflow-hidden rounded-2xl border border-[#ebe5de] bg-white p-4 shadow-sm sm:p-5"
+              >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <h2
@@ -524,7 +731,8 @@ export default function HomePage() {
                   })}
                 </p>
               )}
-            </section>
+              </section>
+            )}
           </div>
         </div>
       </div>
