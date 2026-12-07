@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import {
+  fetchEventVisitsPage,
   fetchExecutiveEvents,
   fetchExecutiveVotersPage,
+  fetchPrOfficeVisitsPage,
   fetchVoterVisitedEvents,
   FieldExecutiveVotersError,
   incrementPrOfficeVisit,
@@ -200,5 +202,123 @@ describe('fetchExecutiveVotersPage', () => {
     assert.deepEqual(res.visitedEventIds, [1, 2])
     assert.equal(res.events[0].eventName, 'Ward 24 Townhall')
     assert.equal(res.events[0].visitedAt, '07 Dec 2026, 03:30 pm')
+  })
+
+  it('fetches PR office visits with search and date filters', async () => {
+    let calledUrl = ''
+    let calledHeaders: Record<string, string> = {}
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      calledUrl = String(input)
+      calledHeaders = (init?.headers ?? {}) as Record<string, string>
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: 41,
+              voterId: 101,
+              epicNumber: 'ABC1234567',
+              fullName: 'Ramesh Patil',
+              mobile: '9876543210',
+              wardNo: 12,
+              reason: 'Water Supply Issue',
+              total_pr_visit_count: 3,
+              pr_visit_reasons: ['Water Supply Issue'],
+              visitedAt: '07 Dec 2026, 04:00 pm',
+            },
+          ],
+          pagination: {
+            page: 1,
+            offset: 0,
+            limit: 20,
+            total: 1,
+            hasMore: false,
+            hasNextPage: false,
+            nextPage: null,
+            nextOffset: null,
+            nextLimit: 10,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }) as typeof fetch
+
+    const res = await fetchPrOfficeVisitsPage(
+      { search: 'Ramesh', date: '2026-12-07' },
+      { page: 1, offset: 0, limit: 20 },
+    )
+    assert.equal(
+      calledUrl,
+      'http://localhost:5000/api/field-executives/pr-office-visits?page=1&offset=0&limit=20&search=Ramesh&date=2026-12-07',
+    )
+    assert.equal(calledHeaders.Authorization, 'Bearer voter-token')
+    assert.equal(res.data.length, 1)
+    assert.equal(res.data[0].fullName, 'Ramesh Patil')
+    assert.equal(res.data[0].reason, 'Water Supply Issue')
+    assert.equal(res.data[0].totalPrVisitCount, 3)
+    assert.equal(res.pagination.total, 1)
+  })
+
+  it('fetches event visits with search, eventId, and date range filters', async () => {
+    let calledUrl = ''
+    let calledHeaders: Record<string, string> = {}
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      calledUrl = String(input)
+      calledHeaders = (init?.headers ?? {}) as Record<string, string>
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: 77,
+              eventId: 5,
+              eventName: 'Ward 12 Sabha',
+              place: 'Community Hall',
+              location: 'Ward 12',
+              voterId: 202,
+              epicNumber: 'XYZ7654321',
+              fullName: 'Sunita Deshmukh',
+              mobile: '9123456789',
+              wardNo: 12,
+              event_visit_count: 2,
+              visited_event_ids: [5, 2],
+              visitedAt: '07 Dec 2026, 05:15 pm',
+            },
+          ],
+          pagination: {
+            page: 1,
+            offset: 0,
+            limit: 20,
+            total: 1,
+            hasMore: false,
+            hasNextPage: false,
+            nextPage: null,
+            nextOffset: null,
+            nextLimit: 10,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }) as typeof fetch
+
+    const res = await fetchEventVisitsPage(
+      {
+        search: 'Sunita',
+        eventId: 5,
+        startDate: '2026-12-01',
+        endDate: '2026-12-07',
+      },
+      { page: 1, offset: 0, limit: 20 },
+    )
+    assert.equal(
+      calledUrl,
+      'http://localhost:5000/api/field-executives/event-visits?page=1&offset=0&limit=20&search=Sunita&eventId=5&startDate=2026-12-01&endDate=2026-12-07',
+    )
+    assert.equal(calledHeaders.Authorization, 'Bearer voter-token')
+    assert.equal(res.data.length, 1)
+    assert.equal(res.data[0].eventName, 'Ward 12 Sabha')
+    assert.equal(res.data[0].fullName, 'Sunita Deshmukh')
+    assert.equal(res.data[0].eventVisitCount, 2)
+    assert.deepEqual(res.data[0].visitedEventIds, [5, 2])
   })
 })

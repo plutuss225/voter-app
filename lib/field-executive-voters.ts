@@ -1080,3 +1080,407 @@ export function voterVisitedEventsQueryOptions(id: string | number, enabled = tr
       ) && failureCount < 1,
   })
 }
+
+export interface PrOfficeVisitRecord {
+  id: number
+  voterId: number
+  partyCode: string | null
+  epicNumber: string
+  fullName: string
+  mobile: string | null
+  gender: string | null
+  age: number | null
+  wardNo: number | null
+  wardName: string | null
+  familyCode: string | null
+  headName: string | null
+  addressLine: string | null
+  reason: string | null
+  totalPrVisitCount: number
+  prVisitReasons: string[]
+  executiveId: number | null
+  executiveName: string | null
+  visitedAt: string | null
+}
+
+export interface FetchPrOfficeVisitsFilters {
+  search?: string
+  date?: string
+  startDate?: string
+  endDate?: string
+  mine?: boolean
+}
+
+export interface PrOfficeVisitsPageResponse {
+  data: PrOfficeVisitRecord[]
+  pagination: ScrollPaginationMeta
+}
+
+export interface EventVisitRecord {
+  id: number
+  eventId: number
+  eventName: string
+  place: string | null
+  location: string | null
+  eventDate: string | null
+  voterId: number
+  partyCode: string | null
+  epicNumber: string
+  fullName: string
+  mobile: string | null
+  gender: string | null
+  age: number | null
+  wardNo: number | null
+  wardName: string | null
+  familyCode: string | null
+  headName: string | null
+  addressLine: string | null
+  eventVisitCount: number
+  visitedEventIds: number[]
+  visitedAt: string | null
+}
+
+export interface FetchEventVisitsFilters {
+  search?: string
+  eventId?: number | string
+  date?: string
+  startDate?: string
+  endDate?: string
+}
+
+export interface EventVisitsPageResponse {
+  data: EventVisitRecord[]
+  pagination: ScrollPaginationMeta
+}
+
+function normalizePrOfficeVisitRecord(raw: unknown): PrOfficeVisitRecord | null {
+  if (!isRecord(raw)) return null
+  const id = toOptionalNumber(raw.id)
+  const voterId = toOptionalNumber(raw.voterId ?? raw.voter_id)
+  if (id === null || voterId === null) return null
+
+  const reasonsRaw = raw.pr_visit_reasons ?? raw.prVisitReasons
+  const prVisitReasons = Array.isArray(reasonsRaw)
+    ? reasonsRaw
+        .map((item) => toOptionalString(item))
+        .filter((item): item is string => Boolean(item))
+    : []
+
+  return {
+    id,
+    voterId,
+    partyCode: toOptionalString(raw.partyCode ?? raw.party_code),
+    epicNumber: toOptionalString(raw.epicNumber ?? raw.epic_number) ?? '',
+    fullName: toOptionalString(raw.fullName ?? raw.full_name) ?? '',
+    mobile: toOptionalString(raw.mobile),
+    gender: toOptionalString(raw.gender),
+    age: toOptionalNumber(raw.age),
+    wardNo: toOptionalNumber(raw.wardNo ?? raw.ward_no),
+    wardName: toOptionalString(raw.wardName ?? raw.ward_name),
+    familyCode: toOptionalString(raw.familyCode ?? raw.family_code),
+    headName: toOptionalString(raw.headName ?? raw.head_name),
+    addressLine: toOptionalString(raw.addressLine ?? raw.address_line),
+    reason: toOptionalString(raw.reason),
+    totalPrVisitCount:
+      toOptionalNumber(raw.total_pr_visit_count ?? raw.totalPrVisitCount) ?? 0,
+    prVisitReasons,
+    executiveId: toOptionalNumber(raw.executiveId ?? raw.executive_id),
+    executiveName: toOptionalString(raw.executiveName ?? raw.executive_name),
+    visitedAt: toOptionalString(raw.visitedAt ?? raw.visited_at),
+  }
+}
+
+function normalizeEventVisitRecord(raw: unknown): EventVisitRecord | null {
+  if (!isRecord(raw)) return null
+  const id = toOptionalNumber(raw.id)
+  const eventId = toOptionalNumber(raw.eventId ?? raw.event_id)
+  const voterId = toOptionalNumber(raw.voterId ?? raw.voter_id)
+  if (id === null || eventId === null || voterId === null) return null
+
+  const idsRaw = raw.visited_event_ids ?? raw.visitedEventIds
+  const visitedEventIds = Array.isArray(idsRaw)
+    ? idsRaw
+        .map((item) => toOptionalNumber(item))
+        .filter((item): item is number => item !== null && Number.isInteger(item) && item > 0)
+    : []
+
+  return {
+    id,
+    eventId,
+    eventName: toOptionalString(raw.eventName ?? raw.event_name) ?? '',
+    place: toOptionalString(raw.place),
+    location: toOptionalString(raw.location),
+    eventDate: toOptionalString(raw.eventDate ?? raw.event_date),
+    voterId,
+    partyCode: toOptionalString(raw.partyCode ?? raw.party_code),
+    epicNumber: toOptionalString(raw.epicNumber ?? raw.epic_number) ?? '',
+    fullName: toOptionalString(raw.fullName ?? raw.full_name) ?? '',
+    mobile: toOptionalString(raw.mobile),
+    gender: toOptionalString(raw.gender),
+    age: toOptionalNumber(raw.age),
+    wardNo: toOptionalNumber(raw.wardNo ?? raw.ward_no),
+    wardName: toOptionalString(raw.wardName ?? raw.ward_name),
+    familyCode: toOptionalString(raw.familyCode ?? raw.family_code),
+    headName: toOptionalString(raw.headName ?? raw.head_name),
+    addressLine: toOptionalString(raw.addressLine ?? raw.address_line),
+    eventVisitCount:
+      toOptionalNumber(raw.event_visit_count ?? raw.eventVisitCount) ?? 0,
+    visitedEventIds,
+    visitedAt: toOptionalString(raw.visitedAt ?? raw.visited_at),
+  }
+}
+
+export async function fetchPrOfficeVisitsPage(
+  filters: FetchPrOfficeVisitsFilters = {},
+  pageParam: ExecutiveVoterPageParam = {
+    page: 1,
+    offset: 0,
+    limit: INITIAL_VOTERS_LIMIT,
+  },
+  signal?: AbortSignal,
+): Promise<PrOfficeVisitsPageResponse> {
+  const params = new URLSearchParams()
+  params.set('page', String(pageParam.page))
+  params.set('offset', String(pageParam.offset))
+  params.set('limit', String(pageParam.limit))
+
+  if (filters.search?.trim()) params.set('search', filters.search.trim())
+  if (filters.date?.trim()) params.set('date', filters.date.trim())
+  if (filters.startDate?.trim()) params.set('startDate', filters.startDate.trim())
+  if (filters.endDate?.trim()) params.set('endDate', filters.endDate.trim())
+  if (filters.mine) params.set('mine', 'true')
+
+  let response: Response
+  try {
+    response = await fetch(
+      getBackendUrl(`/field-executives/pr-office-visits?${params.toString()}`),
+      {
+        method: 'GET',
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+        signal,
+      },
+    )
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new FieldExecutiveVotersError(
+      'Unable to reach the PR office visits service.',
+      502,
+    )
+  }
+
+  let responseBody: unknown
+  try {
+    responseBody = await response.json()
+  } catch {
+    throw new FieldExecutiveVotersError(
+      'The PR office visits service returned an invalid response.',
+      response.status,
+    )
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      clearExecutiveAuthStorage()
+    }
+    throw new FieldExecutiveVotersError(
+      getErrorMessage(responseBody) ??
+        `Could not load PR office visits (status ${response.status}).`,
+      response.status,
+    )
+  }
+
+  const record = isRecord(responseBody) ? responseBody : {}
+  const rawList = Array.isArray(record.data) ? record.data : []
+  const data = rawList
+    .map(normalizePrOfficeVisitRecord)
+    .filter((item): item is PrOfficeVisitRecord => item !== null)
+  const pagination = normalizePagination(
+    record.pagination,
+    pageParam,
+    data.length,
+  )
+
+  return { data, pagination }
+}
+
+export function prOfficeVisitsInfiniteQueryOptions(
+  filters: FetchPrOfficeVisitsFilters = {},
+  enabled = true,
+) {
+  const normalizedFilters: FetchPrOfficeVisitsFilters = {
+    search: filters.search?.trim() || '',
+    date: filters.date?.trim() || '',
+    startDate: filters.startDate?.trim() || '',
+    endDate: filters.endDate?.trim() || '',
+    mine: Boolean(filters.mine),
+  }
+
+  return infiniteQueryOptions({
+    queryKey: ['field-executive-pr-office-visits', normalizedFilters] as const,
+    enabled,
+    initialPageParam: {
+      page: 1,
+      offset: 0,
+      limit: INITIAL_VOTERS_LIMIT,
+    } satisfies ExecutiveVoterPageParam,
+    queryFn: ({ pageParam, signal }) =>
+      fetchPrOfficeVisitsPage(normalizedFilters, pageParam, signal),
+    getNextPageParam: (lastPage) => {
+      if (
+        !lastPage.pagination.hasMore ||
+        !lastPage.pagination.hasNextPage ||
+        lastPage.data.length === 0
+      ) {
+        return undefined
+      }
+      return {
+        page: lastPage.pagination.nextPage ?? lastPage.pagination.page + 1,
+        offset:
+          lastPage.pagination.nextOffset ??
+          lastPage.pagination.offset + lastPage.data.length,
+        limit: lastPage.pagination.nextLimit ?? SUBSEQUENT_VOTERS_LIMIT,
+      } satisfies ExecutiveVoterPageParam
+    },
+    staleTime: 0,
+    refetchOnMount: 'always',
+    retry: (failureCount, error) =>
+      !(
+        error instanceof FieldExecutiveVotersError &&
+        (error.status === 401 || error.status === 403)
+      ) && failureCount < 1,
+  })
+}
+
+export async function fetchEventVisitsPage(
+  filters: FetchEventVisitsFilters = {},
+  pageParam: ExecutiveVoterPageParam = {
+    page: 1,
+    offset: 0,
+    limit: INITIAL_VOTERS_LIMIT,
+  },
+  signal?: AbortSignal,
+): Promise<EventVisitsPageResponse> {
+  const params = new URLSearchParams()
+  params.set('page', String(pageParam.page))
+  params.set('offset', String(pageParam.offset))
+  params.set('limit', String(pageParam.limit))
+
+  if (filters.search?.trim()) params.set('search', filters.search.trim())
+  if (
+    filters.eventId !== undefined &&
+    filters.eventId !== null &&
+    String(filters.eventId).trim() !== ''
+  ) {
+    params.set('eventId', String(filters.eventId).trim())
+  }
+  if (filters.date?.trim()) params.set('date', filters.date.trim())
+  if (filters.startDate?.trim()) params.set('startDate', filters.startDate.trim())
+  if (filters.endDate?.trim()) params.set('endDate', filters.endDate.trim())
+
+  let response: Response
+  try {
+    response = await fetch(
+      getBackendUrl(`/field-executives/event-visits?${params.toString()}`),
+      {
+        method: 'GET',
+        headers: getAuthHeaders(),
+        cache: 'no-store',
+        signal,
+      },
+    )
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new FieldExecutiveVotersError(
+      'Unable to reach the event visits service.',
+      502,
+    )
+  }
+
+  let responseBody: unknown
+  try {
+    responseBody = await response.json()
+  } catch {
+    throw new FieldExecutiveVotersError(
+      'The event visits service returned an invalid response.',
+      response.status,
+    )
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      clearExecutiveAuthStorage()
+    }
+    throw new FieldExecutiveVotersError(
+      getErrorMessage(responseBody) ??
+        `Could not load event visits (status ${response.status}).`,
+      response.status,
+    )
+  }
+
+  const record = isRecord(responseBody) ? responseBody : {}
+  const rawList = Array.isArray(record.data) ? record.data : []
+  const data = rawList
+    .map(normalizeEventVisitRecord)
+    .filter((item): item is EventVisitRecord => item !== null)
+  const pagination = normalizePagination(
+    record.pagination,
+    pageParam,
+    data.length,
+  )
+
+  return { data, pagination }
+}
+
+export function eventVisitsInfiniteQueryOptions(
+  filters: FetchEventVisitsFilters = {},
+  enabled = true,
+) {
+  const normalizedFilters: FetchEventVisitsFilters = {
+    search: filters.search?.trim() || '',
+    eventId:
+      filters.eventId !== undefined &&
+      filters.eventId !== null &&
+      String(filters.eventId).trim() !== ''
+        ? String(filters.eventId).trim()
+        : undefined,
+    date: filters.date?.trim() || '',
+    startDate: filters.startDate?.trim() || '',
+    endDate: filters.endDate?.trim() || '',
+  }
+
+  return infiniteQueryOptions({
+    queryKey: ['field-executive-event-visits', normalizedFilters] as const,
+    enabled,
+    initialPageParam: {
+      page: 1,
+      offset: 0,
+      limit: INITIAL_VOTERS_LIMIT,
+    } satisfies ExecutiveVoterPageParam,
+    queryFn: ({ pageParam, signal }) =>
+      fetchEventVisitsPage(normalizedFilters, pageParam, signal),
+    getNextPageParam: (lastPage) => {
+      if (
+        !lastPage.pagination.hasMore ||
+        !lastPage.pagination.hasNextPage ||
+        lastPage.data.length === 0
+      ) {
+        return undefined
+      }
+      return {
+        page: lastPage.pagination.nextPage ?? lastPage.pagination.page + 1,
+        offset:
+          lastPage.pagination.nextOffset ??
+          lastPage.pagination.offset + lastPage.data.length,
+        limit: lastPage.pagination.nextLimit ?? SUBSEQUENT_VOTERS_LIMIT,
+      } satisfies ExecutiveVoterPageParam
+    },
+    staleTime: 0,
+    refetchOnMount: 'always',
+    retry: (failureCount, error) =>
+      !(
+        error instanceof FieldExecutiveVotersError &&
+        (error.status === 401 || error.status === 403)
+      ) && failureCount < 1,
+  })
+}

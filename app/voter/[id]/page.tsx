@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { useParams, useRouter } from 'next/navigation'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
   ShieldCheck,
@@ -38,11 +38,13 @@ import { normalizeUserRole, type UserRole } from '@/lib/api-client'
 import { fieldExecutiveProfileQueryOptions } from '@/lib/field-executive-profile'
 import {
   createExecutiveVoterMismatch,
+  eventVisitsInfiniteQueryOptions,
   executiveEventsQueryOptions,
   type ExecutiveVoterMismatchInput,
   fieldExecutiveVoterDetailQueryOptions,
   FieldExecutiveVotersError,
   incrementPrOfficeVisit,
+  prOfficeVisitsInfiniteQueryOptions,
   recordExecutiveEventVisit,
   updateVoterCondition,
   updateVoterStatus,
@@ -157,7 +159,21 @@ export default function VoterDetailsPage() {
         ? params.id[0]
         : ''
 
-  const [activeTab, setActiveTab] = useState<'person' | 'family' | 'events'>('person')
+  const [activeTab, setActiveTab] = useState<'person' | 'family' | 'events' | 'pr-visits'>('person')
+  const [eventsSubTab, setEventsSubTab] = useState<'voter' | 'all'>('voter')
+  const [prVisitsSearch, setPrVisitsSearch] = useState('')
+  const [debouncedPrVisitsSearch, setDebouncedPrVisitsSearch] = useState('')
+  const [prVisitsDateMode, setPrVisitsDateMode] = useState<'single' | 'range'>('single')
+  const [prVisitsDate, setPrVisitsDate] = useState('')
+  const [prVisitsStartDate, setPrVisitsStartDate] = useState('')
+  const [prVisitsEndDate, setPrVisitsEndDate] = useState('')
+  const [eventVisitsSearch, setEventVisitsSearch] = useState('')
+  const [debouncedEventVisitsSearch, setDebouncedEventVisitsSearch] = useState('')
+  const [eventVisitsEventId, setEventVisitsEventId] = useState<string>('')
+  const [eventVisitsDateMode, setEventVisitsDateMode] = useState<'single' | 'range'>('single')
+  const [eventVisitsDate, setEventVisitsDate] = useState('')
+  const [eventVisitsStartDate, setEventVisitsStartDate] = useState('')
+  const [eventVisitsEndDate, setEventVisitsEndDate] = useState('')
   const [recordStatus, setRecordStatus] = useState<VoterRecordStatus>('active')
   const [conditionFeedbackError, setConditionFeedbackError] = useState<string | null>(null)
   const [familyConditionOverrides, setFamilyConditionOverrides] = useState<
@@ -207,6 +223,20 @@ export default function VoterDetailsPage() {
   }, [eventSearch])
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedPrVisitsSearch(prVisitsSearch.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [prVisitsSearch])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedEventVisitsSearch(eventVisitsSearch.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [eventVisitsSearch])
+
+  useEffect(() => {
     if (!visitSuccessMessage) return
     const timer = window.setTimeout(() => {
       setVisitSuccessMessage(null)
@@ -217,9 +247,41 @@ export default function VoterDetailsPage() {
   const eventsQuery = useQuery(
     executiveEventsQueryOptions(
       debouncedEventSearch,
-      currentRole === 'event_executive' && eventVisitDialogOpen,
+      currentRole === 'event_executive' &&
+        (eventVisitDialogOpen || (activeTab === 'events' && eventsSubTab === 'all')),
     ),
   )
+
+  const prOfficeVisitsQuery = useInfiniteQuery(
+    prOfficeVisitsInfiniteQueryOptions(
+      {
+        search: debouncedPrVisitsSearch,
+        date: prVisitsDateMode === 'single' ? prVisitsDate : undefined,
+        startDate: prVisitsDateMode === 'range' ? prVisitsStartDate : undefined,
+        endDate: prVisitsDateMode === 'range' ? prVisitsEndDate : undefined,
+      },
+      currentRole === 'pr_office_executive' && activeTab === 'pr-visits',
+    ),
+  )
+  const prOfficeVisits = prOfficeVisitsQuery.data?.pages.flatMap((page) => page.data) ?? []
+  const prOfficeVisitsTotal =
+    prOfficeVisitsQuery.data?.pages[0]?.pagination.total ?? prOfficeVisits.length
+
+  const eventVisitsQuery = useInfiniteQuery(
+    eventVisitsInfiniteQueryOptions(
+      {
+        search: debouncedEventVisitsSearch,
+        eventId: eventVisitsEventId || undefined,
+        date: eventVisitsDateMode === 'single' ? eventVisitsDate : undefined,
+        startDate: eventVisitsDateMode === 'range' ? eventVisitsStartDate : undefined,
+        endDate: eventVisitsDateMode === 'range' ? eventVisitsEndDate : undefined,
+      },
+      currentRole === 'event_executive' && activeTab === 'events' && eventsSubTab === 'all',
+    ),
+  )
+  const allEventVisits = eventVisitsQuery.data?.pages.flatMap((page) => page.data) ?? []
+  const allEventVisitsTotal =
+    eventVisitsQuery.data?.pages[0]?.pagination.total ?? allEventVisits.length
 
   const voterVisitedEventsQuery = useQuery(
     voterVisitedEventsQueryOptions(
@@ -238,6 +300,8 @@ export default function VoterDetailsPage() {
     void queryClient.invalidateQueries({ queryKey: ['field-executive-voters'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-voter-detail'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-voter-events'] })
+    void queryClient.invalidateQueries({ queryKey: ['field-executive-pr-office-visits'] })
+    void queryClient.invalidateQueries({ queryKey: ['field-executive-event-visits'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-report-stats'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-visits-trend'] })
     void queryClient.invalidateQueries({ queryKey: ['field-executive-ward-progress'] })
@@ -918,11 +982,11 @@ export default function VoterDetailsPage() {
       <div className="relative mx-auto -mt-12 max-w-5xl px-3.5 pb-2 sm:-mt-16 sm:px-6 sm:pb-3 lg:px-8">
         <div className="overflow-hidden rounded-2xl border border-[#ebe7e1] bg-white shadow-[0_12px_36px_rgba(54,42,30,0.06)] sm:rounded-3xl">
           {/* Tabs: Person & Family */}
-          <div className="flex border-b border-[#f0ede8] bg-[#fcfbfa] px-2 pt-1 sm:px-6 sm:pt-2">
+          <div className="flex overflow-x-auto border-b border-[#f0ede8] bg-[#fcfbfa] px-2 pt-1 sm:px-6 sm:pt-2">
             <button
               type="button"
               onClick={() => setActiveTab('person')}
-              className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
+              className={`flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
                 activeTab === 'person'
                   ? 'border-[#d95424] text-[#d95424]'
                   : 'border-transparent text-[#7a746e] hover:text-[#282521]'
@@ -934,7 +998,7 @@ export default function VoterDetailsPage() {
             <button
               type="button"
               onClick={() => setActiveTab('family')}
-              className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
+              className={`flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
                 activeTab === 'family'
                   ? 'border-[#d95424] text-[#d95424]'
                   : 'border-transparent text-[#7a746e] hover:text-[#282521]'
@@ -956,7 +1020,7 @@ export default function VoterDetailsPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('events')}
-                className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
+                className={`flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
                   activeTab === 'events'
                     ? 'border-[#d95424] text-[#d95424]'
                     : 'border-transparent text-[#7a746e] hover:text-[#282521]'
@@ -973,6 +1037,31 @@ export default function VoterDetailsPage() {
                 >
                   {visitedEvents.length || voter.eventVisitCount || 0}
                 </span>
+              </button>
+            )}
+            {currentRole === 'pr_office_executive' && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('pr-visits')}
+                className={`flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
+                  activeTab === 'pr-visits'
+                    ? 'border-[#d95424] text-[#d95424]'
+                    : 'border-transparent text-[#7a746e] hover:text-[#282521]'
+                }`}
+              >
+                <Building size={15} />
+                <span>{t('PR Office Visits')}</span>
+                {prOfficeVisitsQuery.data?.pages[0]?.pagination.total !== undefined && (
+                  <span
+                    className={`ml-1 rounded-full px-1.5 py-0.2 text-[10px] font-bold sm:px-2 sm:py-0.5 sm:text-xs ${
+                      activeTab === 'pr-visits'
+                        ? 'bg-[#ffe9dc] text-[#c4491c]'
+                        : 'bg-[#f0ebe5] text-[#7a746e]'
+                    }`}
+                  >
+                    {prOfficeVisitsTotal}
+                  </span>
+                )}
               </button>
             )}
           </div>
@@ -1581,21 +1670,26 @@ export default function VoterDetailsPage() {
           {/* Tab 3: Events (Event Executive only) */}
           {activeTab === 'events' && currentRole === 'event_executive' && (
             <div className="p-4 sm:p-6 md:p-8">
-              <div className="mb-5 rounded-2xl border border-[#fae2d0] bg-gradient-to-r from-[#fff7f0] to-[#fbf8f5] p-4 sm:mb-6 sm:p-5">
+              <div className="mb-4 rounded-2xl border border-[#fae2d0] bg-gradient-to-r from-[#fff7f0] to-[#fbf8f5] p-4 sm:mb-5 sm:p-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h2 className="text-sm font-bold text-[#282521] sm:text-base">
-                      {t('Visited Events')}
+                      {eventsSubTab === 'voter' ? t('Visited Events') : t('All Event Visits')}
                     </h2>
                     <p className="mt-0.5 text-[11px] text-[#7f776e] sm:text-xs">
-                      {t('Events attended by {name}', {
-                        name: displayValue(voter.fullName),
-                      })}
+                      {eventsSubTab === 'voter'
+                        ? t('Events attended by {name}', {
+                            name: displayValue(voter.fullName),
+                          })
+                        : t('Search and filter voters who attended events')}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#f0dfd2] bg-white px-2.5 py-1 text-xs font-semibold text-[#d95424] shadow-sm sm:px-3 sm:py-1.5">
-                      <Calendar size={13} /> {visitedEvents.length} {t('Events')}
+                      <Calendar size={13} />{' '}
+                      {eventsSubTab === 'voter'
+                        ? `${visitedEvents.length} ${t('Events')}`
+                        : `${allEventVisitsTotal} ${t('Visits')}`}
                     </span>
                     <button
                       type="button"
@@ -1615,97 +1709,590 @@ export default function VoterDetailsPage() {
                 </div>
               </div>
 
-              {voterVisitedEventsQuery.isPending ? (
+              {/* Sub-tab switcher */}
+              <div className="mb-5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEventsSubTab('voter')}
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                    eventsSubTab === 'voter'
+                      ? 'bg-[#d95424] text-white shadow-sm'
+                      : 'border border-[#e6e0d8] bg-[#faf9f7] text-[#5e5852] hover:bg-[#f3efe9]'
+                  }`}
+                >
+                  {t("Voter's Events")} ({visitedEvents.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEventsSubTab('all')}
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                    eventsSubTab === 'all'
+                      ? 'bg-[#d95424] text-white shadow-sm'
+                      : 'border border-[#e6e0d8] bg-[#faf9f7] text-[#5e5852] hover:bg-[#f3efe9]'
+                  }`}
+                >
+                  {t('All Event Visits')}
+                  {eventVisitsQuery.data?.pages[0]?.pagination.total !== undefined
+                    ? ` (${allEventVisitsTotal})`
+                    : ''}
+                </button>
+              </div>
+
+              {eventsSubTab === 'voter' ? (
+                voterVisitedEventsQuery.isPending ? (
+                  <div role="status" className="space-y-3">
+                    {[0, 1].map((item) => (
+                      <div
+                        key={item}
+                        className="h-24 animate-pulse rounded-2xl border border-[#ede9e3] bg-[#faf9f7]"
+                      />
+                    ))}
+                  </div>
+                ) : voterVisitedEventsQuery.isError ? (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700"
+                  >
+                    <span>{voterVisitedEventsQuery.error.message}</span>
+                    <button
+                      type="button"
+                      onClick={() => void voterVisitedEventsQuery.refetch()}
+                      className="shrink-0 font-bold text-[#d95424] hover:underline"
+                    >
+                      {t('Retry')}
+                    </button>
+                  </div>
+                ) : visitedEvents.length === 0 ? (
+                  <div className="flex flex-col items-center rounded-2xl border border-[#ede9e3] bg-[#faf9f7] px-6 py-12 text-center">
+                    <div className="mb-3 grid size-12 place-items-center rounded-2xl bg-[#fff3e9] text-[#dc6d32]">
+                      <Calendar size={21} />
+                    </div>
+                    <p className="text-sm font-semibold text-[#282521]">
+                      {t('No visited events yet')}
+                    </p>
+                    <p className="mt-1 text-xs text-[#89837b]">
+                      {t('You have not marked any events as visited yet.')}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid gap-3.5 sm:gap-4 md:grid-cols-2">
+                    {visitedEvents.map((ev, index) => (
+                      <article
+                        key={ev.id}
+                        className={`rounded-2xl border p-4 transition sm:p-5 ${
+                          index === 0
+                            ? 'border-[#d95424]/45 bg-[#fffbf8] shadow-sm'
+                            : 'border-[#ebe7e1] bg-white'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="truncate text-sm font-bold text-[#282521] sm:text-base">
+                              {ev.eventName}
+                            </h3>
+                            {ev.description && (
+                              <p className="mt-1 line-clamp-2 text-xs text-[#6e6861]">
+                                {ev.description}
+                              </p>
+                            )}
+                          </div>
+                          {index === 0 && (
+                            <span className="shrink-0 rounded-full bg-[#ffe9dc] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#c4491c]">
+                              {t('Latest')}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-3 space-y-1.5 border-t border-[#f2efeb] pt-2.5 text-xs text-[#6e6861]">
+                          {(ev.place || ev.location) && (
+                            <p className="flex items-center gap-1.5">
+                              <MapPin size={13} className="shrink-0 text-[#d95424]" />
+                              <span className="truncate">
+                                {[ev.place, ev.location].filter(Boolean).join(' · ')}
+                              </span>
+                            </p>
+                          )}
+                          {ev.eventDate && (
+                            <p className="flex items-center gap-1.5">
+                              <Calendar size={13} className="shrink-0 text-[#8a837c]" />
+                              <span>{ev.eventDate}</span>
+                            </p>
+                          )}
+                          {ev.visitedAt && (
+                            <p className="flex items-center gap-1.5 font-medium text-emerald-700">
+                              <CheckCircle2 size={13} className="shrink-0" />
+                              <span>
+                                {t('Visited on')}: {ev.visitedAt}
+                              </span>
+                            </p>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )
+              ) : (
+                <div className="space-y-4">
+                  {/* Search & Filter Bar for All Event Visits */}
+                  <div className="rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-3.5 sm:p-4">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="relative sm:col-span-2">
+                        <Search
+                          size={15}
+                          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8a837c]"
+                        />
+                        <input
+                          type="text"
+                          value={eventVisitsSearch}
+                          onChange={(e) => setEventVisitsSearch(e.target.value)}
+                          placeholder={t('Search by voter, EPIC, mobile, event, ward...')}
+                          className="w-full rounded-xl border border-[#e3ddd5] bg-white py-2 pl-9 pr-3 text-xs text-[#282521] placeholder:text-[#9c958d] focus:border-[#d95424] focus:outline-none sm:text-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <select
+                          aria-label={t('Filter by event')}
+                          value={eventVisitsEventId}
+                          onChange={(e) => setEventVisitsEventId(e.target.value)}
+                          className="w-full rounded-xl border border-[#e3ddd5] bg-white px-3 py-2 text-xs text-[#282521] focus:border-[#d95424] focus:outline-none sm:text-sm"
+                        >
+                          <option value="">{t('All Events')}</option>
+                          {(eventsQuery.data ?? []).map((ev) => (
+                            <option key={ev.id} value={String(ev.id)}>
+                              {ev.eventName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEventVisitsDateMode('single')}
+                          className={`flex-1 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                            eventVisitsDateMode === 'single'
+                              ? 'bg-[#282521] text-white'
+                              : 'border border-[#e3ddd5] bg-white text-[#6f6a64]'
+                          }`}
+                        >
+                          {t('Single Date')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEventVisitsDateMode('range')}
+                          className={`flex-1 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                            eventVisitsDateMode === 'range'
+                              ? 'bg-[#282521] text-white'
+                              : 'border border-[#e3ddd5] bg-white text-[#6f6a64]'
+                          }`}
+                        >
+                          {t('Date Range')}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                      {eventVisitsDateMode === 'single' ? (
+                        <input
+                          type="date"
+                          aria-label={t('Filter by date')}
+                          value={eventVisitsDate}
+                          onChange={(e) => setEventVisitsDate(e.target.value)}
+                          className="rounded-xl border border-[#e3ddd5] bg-white px-3 py-1.5 text-xs text-[#282521] focus:border-[#d95424] focus:outline-none sm:text-sm"
+                        />
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-medium text-[#7a746e]">{t('From')}</span>
+                            <input
+                              type="date"
+                              aria-label={t('From date')}
+                              value={eventVisitsStartDate}
+                              onChange={(e) => setEventVisitsStartDate(e.target.value)}
+                              className="rounded-xl border border-[#e3ddd5] bg-white px-3 py-1.5 text-xs text-[#282521] focus:border-[#d95424] focus:outline-none sm:text-sm"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-medium text-[#7a746e]">{t('To')}</span>
+                            <input
+                              type="date"
+                              aria-label={t('To date')}
+                              value={eventVisitsEndDate}
+                              onChange={(e) => setEventVisitsEndDate(e.target.value)}
+                              className="rounded-xl border border-[#e3ddd5] bg-white px-3 py-1.5 text-xs text-[#282521] focus:border-[#d95424] focus:outline-none sm:text-sm"
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      {(eventVisitsSearch ||
+                        eventVisitsEventId ||
+                        eventVisitsDate ||
+                        eventVisitsStartDate ||
+                        eventVisitsEndDate) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEventVisitsSearch('')
+                            setDebouncedEventVisitsSearch('')
+                            setEventVisitsEventId('')
+                            setEventVisitsDate('')
+                            setEventVisitsStartDate('')
+                            setEventVisitsEndDate('')
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl border border-[#e3ddd5] bg-white px-3 py-1.5 text-xs font-semibold text-[#d95424] transition hover:bg-[#fff7f0]"
+                        >
+                          <X size={13} />
+                          {t('Clear Filters')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {eventVisitsQuery.isPending ? (
+                    <div role="status" className="space-y-3">
+                      {[0, 1, 2].map((item) => (
+                        <div
+                          key={item}
+                          className="h-24 animate-pulse rounded-2xl border border-[#ede9e3] bg-[#faf9f7]"
+                        />
+                      ))}
+                    </div>
+                  ) : eventVisitsQuery.isError ? (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700"
+                    >
+                      <span>{eventVisitsQuery.error.message}</span>
+                      <button
+                        type="button"
+                        onClick={() => void eventVisitsQuery.refetch()}
+                        className="shrink-0 font-bold text-[#d95424] hover:underline"
+                      >
+                        {t('Retry')}
+                      </button>
+                    </div>
+                  ) : allEventVisits.length === 0 ? (
+                    <div className="flex flex-col items-center rounded-2xl border border-[#ede9e3] bg-[#faf9f7] px-6 py-12 text-center">
+                      <div className="mb-3 grid size-12 place-items-center rounded-2xl bg-[#fff3e9] text-[#dc6d32]">
+                        <Calendar size={21} />
+                      </div>
+                      <p className="text-sm font-semibold text-[#282521]">
+                        {t('No event visits found')}
+                      </p>
+                      <p className="mt-1 text-xs text-[#89837b]">
+                        {t('Try adjusting your search or date filter.')}
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid gap-3.5 sm:gap-4 md:grid-cols-2">
+                        {allEventVisits.map((visit) => (
+                          <article
+                            key={visit.id}
+                            className="min-w-0 overflow-hidden rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-4 transition hover:border-[#d95424]/40 sm:p-5"
+                          >
+                            <div className="flex min-w-0 items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <Link
+                                  href={`/voter/${visit.voterId}`}
+                                  className="block truncate text-sm font-bold text-[#282521] hover:text-[#d95424] hover:underline sm:text-base"
+                                >
+                                  {displayValue(visit.fullName)}
+                                </Link>
+                                <p className="mt-0.5 truncate text-xs font-medium text-[#7a746e]">
+                                  {t('EPIC')}: {displayValue(visit.epicNumber)}
+                                  {visit.wardNo !== null && ` • ${t('Ward')} ${visit.wardNo}`}
+                                </p>
+                              </div>
+                              <span className="shrink-0 rounded-full bg-[#ffe9dc] px-2.5 py-0.5 text-[11px] font-bold text-[#c4491c]">
+                                {visit.eventVisitCount} {t('Visits')}
+                              </span>
+                            </div>
+
+                            <div className="mt-2.5 min-w-0 space-y-1 text-xs text-[#6f6a64]">
+                              <p className="flex min-w-0 items-center gap-1.5 font-semibold text-[#282521]">
+                                <Calendar size={13} className="shrink-0 text-[#d95424]" />
+                                <span className="truncate">{visit.eventName}</span>
+                              </p>
+                              {(visit.place || visit.location) && (
+                                <p className="flex min-w-0 items-center gap-1.5">
+                                  <MapPin size={13} className="shrink-0 text-[#8a837c]" />
+                                  <span className="truncate">{[visit.place, visit.location].filter(Boolean).join(' • ')}</span>
+                                </p>
+                              )}
+                              {visit.mobile && (
+                                <p className="flex min-w-0 items-center gap-1.5">
+                                  <Phone size={13} className="shrink-0 text-[#8a837c]" />
+                                  <span className="truncate">{visit.mobile}</span>
+                                </p>
+                              )}
+                              {visit.visitedAt && (
+                                <p className="flex min-w-0 items-center gap-1.5 font-medium text-emerald-700">
+                                  <CheckCircle2 size={13} className="shrink-0" />
+                                  <span className="truncate">
+                                    {t('Visited on')}: {visit.visitedAt}
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+
+                      {eventVisitsQuery.hasNextPage && (
+                        <div className="flex justify-center pt-2">
+                          <button
+                            type="button"
+                            onClick={() => void eventVisitsQuery.fetchNextPage()}
+                            disabled={eventVisitsQuery.isFetchingNextPage}
+                            className="inline-flex items-center gap-2 rounded-xl border border-[#e3ddd5] bg-white px-5 py-2.5 text-xs font-semibold text-[#282521] shadow-sm transition hover:border-[#d95424] hover:text-[#d95424] disabled:opacity-50 sm:text-sm"
+                          >
+                            {eventVisitsQuery.isFetchingNextPage ? t('Loading...') : t('Load More')}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab 4: PR Office Visits (PR Office Executive only) */}
+          {activeTab === 'pr-visits' && currentRole === 'pr_office_executive' && (
+            <div className="p-4 sm:p-6 md:p-8">
+              <div className="mb-5 rounded-2xl border border-[#fae2d0] bg-gradient-to-r from-[#fff7f0] to-[#fbf8f5] p-4 sm:mb-6 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#282521] sm:text-base">
+                      {t('PR Office Visitors')}
+                    </h2>
+                    <p className="mt-0.5 text-[11px] text-[#7f776e] sm:text-xs">
+                      {t('Search and filter voters who visited the PR office')}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#f0dfd2] bg-white px-2.5 py-1 text-xs font-semibold text-[#d95424] shadow-sm sm:px-3 sm:py-1.5">
+                      <Building size={13} /> {prOfficeVisitsTotal} {t('Visits')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleActionError(null)
+                        setPrVisitDialogOpen(true)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#d95424] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#c34719]"
+                    >
+                      <CheckCircle2 size={13} />
+                      <span>{t('Record Visit')}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Search & Date Filter Bar */}
+              <div className="mb-5 min-w-0 overflow-hidden rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-3.5 sm:p-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="relative min-w-0 sm:col-span-2">
+                    <Search
+                      size={15}
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8a837c]"
+                    />
+                    <input
+                      type="text"
+                      value={prVisitsSearch}
+                      onChange={(e) => setPrVisitsSearch(e.target.value)}
+                      placeholder={t('Search by name, EPIC, mobile, ward, reason...')}
+                      className="w-full min-w-0 rounded-xl border border-[#e3ddd5] bg-white py-2 pl-9 pr-3 text-xs text-[#282521] placeholder:text-[#9c958d] focus:border-[#d95424] focus:outline-none sm:text-sm"
+                    />
+                  </div>
+
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPrVisitsDateMode('single')}
+                      className={`min-w-0 flex-1 truncate rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                        prVisitsDateMode === 'single'
+                          ? 'bg-[#282521] text-white'
+                          : 'border border-[#e3ddd5] bg-white text-[#6f6a64]'
+                      }`}
+                    >
+                      {t('Single Date')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPrVisitsDateMode('range')}
+                      className={`min-w-0 flex-1 truncate rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                        prVisitsDateMode === 'range'
+                          ? 'bg-[#282521] text-white'
+                          : 'border border-[#e3ddd5] bg-white text-[#6f6a64]'
+                      }`}
+                    >
+                      {t('Date Range')}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                  {prVisitsDateMode === 'single' ? (
+                    <input
+                      type="date"
+                      aria-label={t('Filter by date')}
+                      value={prVisitsDate}
+                      onChange={(e) => setPrVisitsDate(e.target.value)}
+                      className="w-full min-w-0 rounded-xl border border-[#e3ddd5] bg-white px-3 py-1.5 text-xs text-[#282521] focus:border-[#d95424] focus:outline-none sm:w-auto sm:text-sm"
+                    />
+                  ) : (
+                    <>
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-initial">
+                        <span className="shrink-0 text-xs font-medium text-[#7a746e]">{t('From')}</span>
+                        <input
+                          type="date"
+                          aria-label={t('From date')}
+                          value={prVisitsStartDate}
+                          onChange={(e) => setPrVisitsStartDate(e.target.value)}
+                          className="w-full min-w-0 rounded-xl border border-[#e3ddd5] bg-white px-3 py-1.5 text-xs text-[#282521] focus:border-[#d95424] focus:outline-none sm:w-auto sm:text-sm"
+                        />
+                      </div>
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-initial">
+                        <span className="shrink-0 text-xs font-medium text-[#7a746e]">{t('To')}</span>
+                        <input
+                          type="date"
+                          aria-label={t('To date')}
+                          value={prVisitsEndDate}
+                          onChange={(e) => setPrVisitsEndDate(e.target.value)}
+                          className="w-full min-w-0 rounded-xl border border-[#e3ddd5] bg-white px-3 py-1.5 text-xs text-[#282521] focus:border-[#d95424] focus:outline-none sm:w-auto sm:text-sm"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {(prVisitsSearch || prVisitsDate || prVisitsStartDate || prVisitsEndDate) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrVisitsSearch('')
+                        setDebouncedPrVisitsSearch('')
+                        setPrVisitsDate('')
+                        setPrVisitsStartDate('')
+                        setPrVisitsEndDate('')
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#e3ddd5] bg-white px-3 py-1.5 text-xs font-semibold text-[#d95424] transition hover:bg-[#fff7f0]"
+                    >
+                      <X size={13} />
+                      {t('Clear Filters')}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {prOfficeVisitsQuery.isPending ? (
                 <div role="status" className="space-y-3">
-                  {[0, 1].map((item) => (
+                  {[0, 1, 2].map((item) => (
                     <div
                       key={item}
                       className="h-24 animate-pulse rounded-2xl border border-[#ede9e3] bg-[#faf9f7]"
                     />
                   ))}
                 </div>
-              ) : voterVisitedEventsQuery.isError ? (
+              ) : prOfficeVisitsQuery.isError ? (
                 <div
                   role="alert"
                   className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700"
                 >
-                  <span>{voterVisitedEventsQuery.error.message}</span>
+                  <span>{prOfficeVisitsQuery.error.message}</span>
                   <button
                     type="button"
-                    onClick={() => void voterVisitedEventsQuery.refetch()}
+                    onClick={() => void prOfficeVisitsQuery.refetch()}
                     className="shrink-0 font-bold text-[#d95424] hover:underline"
                   >
                     {t('Retry')}
                   </button>
                 </div>
-              ) : visitedEvents.length === 0 ? (
+              ) : prOfficeVisits.length === 0 ? (
                 <div className="flex flex-col items-center rounded-2xl border border-[#ede9e3] bg-[#faf9f7] px-6 py-12 text-center">
                   <div className="mb-3 grid size-12 place-items-center rounded-2xl bg-[#fff3e9] text-[#dc6d32]">
-                    <Calendar size={21} />
+                    <Building size={21} />
                   </div>
                   <p className="text-sm font-semibold text-[#282521]">
-                    {t('No visited events yet')}
+                    {t('No PR office visits found')}
                   </p>
                   <p className="mt-1 text-xs text-[#89837b]">
-                    {t('You have not marked any events as visited yet.')}
+                    {t('Try adjusting your search or date filter.')}
                   </p>
                 </div>
               ) : (
-                <div className="grid gap-3.5 sm:gap-4 md:grid-cols-2">
-                  {visitedEvents.map((ev, index) => (
-                    <article
-                      key={ev.id}
-                      className={`rounded-2xl border p-4 transition sm:p-5 ${
-                        index === 0
-                          ? 'border-[#d95424]/45 bg-[#fffbf8] shadow-sm'
-                          : 'border-[#ebe7e1] bg-white'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="truncate text-sm font-bold text-[#282521] sm:text-base">
-                            {ev.eventName}
-                          </h3>
-                          {ev.description && (
-                            <p className="mt-1 line-clamp-2 text-xs text-[#6e6861]">
-                              {ev.description}
+                <>
+                  <div className="grid gap-3.5 sm:gap-4 md:grid-cols-2">
+                    {prOfficeVisits.map((visit) => (
+                      <article
+                        key={visit.id}
+                        className="min-w-0 overflow-hidden rounded-2xl border border-[#ede9e3] bg-[#faf9f7] p-4 transition hover:border-[#d95424]/40 sm:p-5"
+                      >
+                        <div className="flex min-w-0 items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <Link
+                              href={`/voter/${visit.voterId}`}
+                              className="block truncate text-sm font-bold text-[#282521] hover:text-[#d95424] hover:underline sm:text-base"
+                            >
+                              {displayValue(visit.fullName)}
+                            </Link>
+                            <p className="mt-0.5 truncate text-xs font-medium text-[#7a746e]">
+                              {t('EPIC')}: {displayValue(visit.epicNumber)}
+                              {visit.wardNo !== null && ` • ${t('Ward')} ${visit.wardNo}`}
+                            </p>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-[#ffe9dc] px-2.5 py-0.5 text-[11px] font-bold text-[#c4491c]">
+                            {visit.totalPrVisitCount} {t('Visits')}
+                          </span>
+                        </div>
+
+                        <div className="mt-2.5 min-w-0 space-y-1 text-xs text-[#6f6a64]">
+                          {visit.reason && (
+                            <p className="inline-flex max-w-full items-center gap-1.5 break-words rounded-lg bg-white px-2.5 py-1 font-semibold text-[#282521] ring-1 ring-inset ring-[#e8e2da]">
+                              <span className="break-words">{t(visit.reason)}</span>
+                            </p>
+                          )}
+                          {visit.mobile && (
+                            <p className="flex min-w-0 items-center gap-1.5">
+                              <Phone size={13} className="shrink-0 text-[#8a837c]" />
+                              <span className="truncate">{visit.mobile}</span>
+                            </p>
+                          )}
+                          {visit.addressLine && (
+                            <p className="flex min-w-0 items-center gap-1.5">
+                              <MapPin size={13} className="shrink-0 text-[#8a837c]" />
+                              <span className="truncate">{visit.addressLine}</span>
+                            </p>
+                          )}
+                          {visit.visitedAt && (
+                            <p className="flex min-w-0 items-center gap-1.5 font-medium text-emerald-700">
+                              <CheckCircle2 size={13} className="shrink-0" />
+                              <span className="truncate">
+                                {t('Visited on')}: {visit.visitedAt}
+                              </span>
                             </p>
                           )}
                         </div>
-                        {index === 0 && (
-                          <span className="shrink-0 rounded-full bg-[#ffe9dc] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#c4491c]">
-                            {t('Latest')}
-                          </span>
-                        )}
-                      </div>
+                      </article>
+                    ))}
+                  </div>
 
-                      <div className="mt-3 space-y-1.5 border-t border-[#f2efeb] pt-2.5 text-xs text-[#6e6861]">
-                        {(ev.place || ev.location) && (
-                          <p className="flex items-center gap-1.5">
-                            <MapPin size={13} className="shrink-0 text-[#d95424]" />
-                            <span className="truncate">
-                              {[ev.place, ev.location].filter(Boolean).join(' · ')}
-                            </span>
-                          </p>
-                        )}
-                        {ev.eventDate && (
-                          <p className="flex items-center gap-1.5">
-                            <Calendar size={13} className="shrink-0 text-[#8a837c]" />
-                            <span>{ev.eventDate}</span>
-                          </p>
-                        )}
-                        {ev.visitedAt && (
-                          <p className="flex items-center gap-1.5 font-medium text-emerald-700">
-                            <CheckCircle2 size={13} className="shrink-0" />
-                            <span>
-                              {t('Visited on')}: {ev.visitedAt}
-                            </span>
-                          </p>
-                        )}
-                      </div>
-                    </article>
-                  ))}
-                </div>
+                  {prOfficeVisitsQuery.hasNextPage && (
+                    <div className="flex justify-center pt-4">
+                      <button
+                        type="button"
+                        onClick={() => void prOfficeVisitsQuery.fetchNextPage()}
+                        disabled={prOfficeVisitsQuery.isFetchingNextPage}
+                        className="inline-flex items-center gap-2 rounded-xl border border-[#e3ddd5] bg-white px-5 py-2.5 text-xs font-semibold text-[#282521] shadow-sm transition hover:border-[#d95424] hover:text-[#d95424] disabled:opacity-50 sm:text-sm"
+                      >
+                        {prOfficeVisitsQuery.isFetchingNextPage ? t('Loading...') : t('Load More')}
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
