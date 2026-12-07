@@ -68,6 +68,26 @@ function displayValue(value: string | number | null | undefined): string {
   return str === '' ? '—' : str
 }
 
+function formatIndianDateTime(value: string | null | undefined): string {
+  if (!value) return '—'
+  const raw = String(value).trim()
+  if (!raw) return '—'
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw)
+    ? raw.replace(' ', 'T')
+    : raw
+  const parsed = new Date(normalized)
+  if (Number.isNaN(parsed.getTime())) return raw
+  return new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata',
+  }).format(parsed)
+}
+
 function getInitials(name: string | null | undefined): string {
   const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) return 'V'
@@ -255,12 +275,15 @@ export default function VoterDetailsPage() {
   const prOfficeVisitsQuery = useInfiniteQuery(
     prOfficeVisitsInfiniteQueryOptions(
       {
+        voterId: voter?.id ?? rawId,
         search: debouncedPrVisitsSearch,
         date: prVisitsDateMode === 'single' ? prVisitsDate : undefined,
         startDate: prVisitsDateMode === 'range' ? prVisitsStartDate : undefined,
         endDate: prVisitsDateMode === 'range' ? prVisitsEndDate : undefined,
       },
-      currentRole === 'pr_office_executive' && activeTab === 'pr-visits',
+      currentRole === 'pr_office_executive' &&
+        activeTab === 'pr-visits' &&
+        Boolean(voter?.id ?? rawId),
     ),
   )
   const prOfficeVisits = prOfficeVisitsQuery.data?.pages.flatMap((page) => page.data) ?? []
@@ -1822,7 +1845,7 @@ export default function VoterDetailsPage() {
                             <p className="flex items-center gap-1.5 font-medium text-emerald-700">
                               <CheckCircle2 size={13} className="shrink-0" />
                               <span>
-                                {t('Visited on')}: {ev.visitedAt}
+                                {t('Visited on')}: {formatIndianDateTime(ev.visitedAt)}
                               </span>
                             </p>
                           )}
@@ -2032,7 +2055,7 @@ export default function VoterDetailsPage() {
                                 <p className="flex min-w-0 items-center gap-1.5 font-medium text-emerald-700">
                                   <CheckCircle2 size={13} className="shrink-0" />
                                   <span className="truncate">
-                                    {t('Visited on')}: {visit.visitedAt}
+                                    {t('Visited on')}: {formatIndianDateTime(visit.visitedAt)}
                                   </span>
                                 </p>
                               )}
@@ -2271,7 +2294,7 @@ export default function VoterDetailsPage() {
                             <p className="flex min-w-0 items-center gap-1.5 font-medium text-emerald-700">
                               <CheckCircle2 size={13} className="shrink-0" />
                               <span className="truncate">
-                                {t('Visited on')}: {visit.visitedAt}
+                                {t('Visited on')}: {formatIndianDateTime(visit.visitedAt)}
                               </span>
                             </p>
                           )}

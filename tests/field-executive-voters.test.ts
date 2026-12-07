@@ -244,12 +244,12 @@ describe('fetchExecutiveVotersPage', () => {
     }) as typeof fetch
 
     const res = await fetchPrOfficeVisitsPage(
-      { search: 'Ramesh', date: '2026-12-07' },
+      { voterId: 101, search: 'Ramesh', date: '2026-12-07' },
       { page: 1, offset: 0, limit: 20 },
     )
     assert.equal(
       calledUrl,
-      'http://localhost:5000/api/field-executives/pr-office-visits?page=1&offset=0&limit=20&search=Ramesh&date=2026-12-07',
+      'http://localhost:5000/api/field-executives/pr-office-visits?page=1&offset=0&limit=20&voterId=101&search=Ramesh&date=2026-12-07',
     )
     assert.equal(calledHeaders.Authorization, 'Bearer voter-token')
     assert.equal(res.data.length, 1)

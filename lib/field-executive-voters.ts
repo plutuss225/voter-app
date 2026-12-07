@@ -1104,6 +1104,7 @@ export interface PrOfficeVisitRecord {
 }
 
 export interface FetchPrOfficeVisitsFilters {
+  voterId?: number | string
   search?: string
   date?: string
   startDate?: string
@@ -1244,6 +1245,13 @@ export async function fetchPrOfficeVisitsPage(
   params.set('offset', String(pageParam.offset))
   params.set('limit', String(pageParam.limit))
 
+  if (
+    filters.voterId !== undefined &&
+    filters.voterId !== null &&
+    String(filters.voterId).trim() !== ''
+  ) {
+    params.set('voterId', String(filters.voterId).trim())
+  }
   if (filters.search?.trim()) params.set('search', filters.search.trim())
   if (filters.date?.trim()) params.set('date', filters.date.trim())
   if (filters.startDate?.trim()) params.set('startDate', filters.startDate.trim())
@@ -1309,6 +1317,12 @@ export function prOfficeVisitsInfiniteQueryOptions(
   enabled = true,
 ) {
   const normalizedFilters: FetchPrOfficeVisitsFilters = {
+    voterId:
+      filters.voterId !== undefined &&
+      filters.voterId !== null &&
+      String(filters.voterId).trim() !== ''
+        ? String(filters.voterId).trim()
+        : undefined,
     search: filters.search?.trim() || '',
     date: filters.date?.trim() || '',
     startDate: filters.startDate?.trim() || '',
