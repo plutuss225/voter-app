@@ -350,20 +350,29 @@ export default function HomePage() {
                 aria-labelledby="daily-visits-trend-heading"
                 className="overflow-hidden rounded-2xl border border-[#ebe5de] bg-white p-4 shadow-sm sm:p-5"
               >
-                <div>
-                  <h2
-                    id="daily-visits-trend-heading"
-                    className="text-sm font-bold tracking-tight text-[#282521] sm:text-base"
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2
+                      id="daily-visits-trend-heading"
+                      className="text-sm font-bold tracking-tight text-[#282521] sm:text-base"
+                    >
+                      {currentRole === 'pr_office_executive'
+                        ? t('PR Office Visits Trend')
+                        : t('Event Visits Trend')}
+                    </h2>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#817970] sm:text-xs">
+                      {currentRole === 'pr_office_executive'
+                        ? t('Day-wise PR office visits (Sun – Sat)')
+                        : t('Day-wise event visits (Sun – Sat)')}
+                    </p>
+                  </div>
+                  <Link
+                    href="/visits"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#f0dfd2] bg-[#fff7f0] px-3 py-1.5 text-xs font-semibold text-[#d95424] transition hover:bg-[#ffe9dc] sm:text-sm"
                   >
-                    {currentRole === 'pr_office_executive'
-                      ? t('PR Office Visits Trend')
-                      : t('Event Visits Trend')}
-                  </h2>
-                  <p className="mt-1 text-[11px] leading-relaxed text-[#817970] sm:text-xs">
-                    {currentRole === 'pr_office_executive'
-                      ? t('Day-wise PR office visits (Sun – Sat)')
-                      : t('Day-wise event visits (Sun – Sat)')}
-                  </p>
+                    <span>{t('View Details')}</span>
+                    <ArrowRight size={14} />
+                  </Link>
                 </div>
 
                 <div className="mt-3 w-full">

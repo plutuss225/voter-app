@@ -581,6 +581,9 @@ const marathiTranslations: Record<string, string> = {
   'Filter by event': 'कार्यक्रमानुसार फिल्टर करा',
   'All Events': 'सर्व कार्यक्रम',
   'No event visits found': 'कार्यक्रम भेटी आढळल्या नाहीत',
+  'View recorded visits': 'नोंदवलेल्या भेटी पहा',
+  'Visits list is available for PR Office and Event Executives only.': 'भेटींची यादी फक्त जनसंपर्क कार्यालय आणि कार्यक्रम कार्यकर्त्यांसाठी उपलब्ध आहे.',
+  'Back to Home': 'मुख्यपृष्ठावर परत जा',
 }
 
 export function translate(
