@@ -89,8 +89,12 @@ describe('fetchExecutiveWardVoterStatusCounts', () => {
       new Response(
         JSON.stringify({
           data: {
-            data: voters,
-            pagination: { page: 1, limit: 20, offset: 0, total: voters.length },
+            totalVotersCount: 10,
+            visitedVotersCount: 3,
+            supportsPercent: 33,
+            wardStatusCounts: [
+              { wardNo: '08', wardName: 'Riverside', totalVoters: 10, green: 1, yellow: 1, red: 1 },
+            ],
           },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -101,19 +105,11 @@ describe('fetchExecutiveWardVoterStatusCounts', () => {
     )
 
     assert.equal(result.totalVoters, 10)
-    assert.equal(result.classifiedVoters, 9)
-    assert.equal(result.unclassifiedVoters, 1)
-    assert.deepEqual(result.colorCounts, {
-      green: 1,
-      red: 1,
-      yellow: 1,
-      white: 1,
-      chocolaty: 1,
-      orange: 1,
-      blue: 1,
-      violet: 1,
-      pink: 1,
-    })
+    assert.equal(result.classifiedVoters, 3)
+    assert.equal(result.unclassifiedVoters, 7)
+    assert.equal(result.colorCounts.green, 1)
+    assert.equal(result.colorCounts.yellow, 1)
+    assert.equal(result.colorCounts.red, 1)
   })
 })
 

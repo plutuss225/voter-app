@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
+import { normalizeUserRole, type UserRole } from '@/lib/api-client'
 import { useUserRole } from '@/components/RoleGuard'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
 import { VoterRecordStatusSelect } from '@/components/VoterRecordStatusSelect'
@@ -203,11 +204,6 @@ export default function VoterDetailsPage() {
   const [isStarred, setIsStarred] = useState<boolean>(false)
   const [statusDialogOpen, setStatusDialogOpen] = useState<boolean>(false)
   const [mismatchOpen, setMismatchOpen] = useState(false)
-  const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
-  const execRole = String(
-    profileQuery.data?.role ?? profileQuery.data?.executiveType ?? '',
-  ).toLowerCase()
-  const hideFamilyTab = execRole.includes('event') || execRole.includes('pr')
   const [mismatchForm, setMismatchForm] = useState<ExecutiveVoterMismatchInput>({})
   const mismatchMutation = useMutation({
     mutationFn: (input: ExecutiveVoterMismatchInput) =>
@@ -234,6 +230,10 @@ export default function VoterDetailsPage() {
   const queryClient = useQueryClient()
   const storedRole = useUserRole()
   const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
+  const execRole = String(
+    profileQuery.data?.role ?? profileQuery.data?.executiveType ?? '',
+  ).toLowerCase()
+  const hideFamilyTab = execRole.includes('event') || execRole.includes('pr')
   const currentRole = normalizeUserRole(profileQuery.data?.role) ?? storedRole
   const canChangeColor = currentRole === 'field_executive'
   const voterQuery = useQuery(fieldExecutiveVoterDetailQueryOptions(rawId))
