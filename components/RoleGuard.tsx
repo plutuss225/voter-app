@@ -1,8 +1,35 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { getStoredAuthToken, getStoredVoterToken } from '@/lib/api-client'
+import {
+  getStoredAuthToken,
+  getStoredUserRole,
+  getStoredVoterToken,
+  type UserRole,
+  userRoleStorageKey,
+} from '@/lib/api-client'
+
+/**
+ * Returns the current user role stored in localStorage.
+ */
+export function useUserRole(): UserRole | null {
+  const [role, setRole] = useState<UserRole | null>(null)
+
+  useEffect(() => {
+    setRole(getStoredUserRole())
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === userRoleStorageKey) {
+        setRole(getStoredUserRole())
+      }
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [])
+
+  return role
+}
 
 /**
  * Redirects voters away from executive-only pages to /voter.
@@ -13,8 +40,9 @@ export function useRequireExecutive() {
   useEffect(() => {
     const execToken = getStoredAuthToken()
     const voterToken = getStoredVoterToken()
+    const role = getStoredUserRole()
 
-    if (!execToken && voterToken) {
+    if (!execToken && (voterToken || role === 'voter')) {
       router.replace('/voter')
     }
   }, [router])

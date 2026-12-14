@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { useLanguage } from '@/components/LanguageProvider'
+import { useUserRole } from '@/components/RoleGuard'
+import { getUserRoleLabel } from '@/lib/api-client'
 import {
   fieldExecutiveProfileQueryOptions,
   FieldExecutiveProfileError,
@@ -10,7 +12,9 @@ import {
 
 export function FieldExecutiveWelcome() {
   const { t } = useLanguage()
+  const storedRole = useUserRole()
   const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
+  const roleLabel = getUserRoleLabel(profileQuery.data?.role ?? storedRole)
 
   return (
     <section
@@ -52,9 +56,14 @@ export function FieldExecutiveWelcome() {
       {profileQuery.data && !profileQuery.isError && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-[#282521]">
-              {t('Welcome,')} {profileQuery.data.name ?? t('Field Executive')}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="truncate text-sm font-bold text-[#282521]">
+                {t('Welcome,')} {profileQuery.data.name ?? t(roleLabel)}
+              </p>
+              <span className="shrink-0 rounded-full bg-[#fff3ec] px-2 py-0.5 text-[11px] font-semibold text-[#d95424]">
+                {t(roleLabel)}
+              </span>
+            </div>
             {(profileQuery.data.partyName || profileQuery.data.partyCode) && (
               <p className="mt-0.5 truncate text-xs text-[#79736d]">
                 {[profileQuery.data.partyName, profileQuery.data.partyCode]

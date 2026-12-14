@@ -2,11 +2,19 @@ import assert from 'node:assert/strict'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import {
   appLanguageStorageKey,
+  clearExecutiveAuthStorage,
+  clearStoredUserRole,
   fieldExecutiveTokenStorageKey,
   getAuthHeaders,
   getBackendUrl,
   getStoredAuthToken,
   getStoredLanguage,
+  getStoredUserRole,
+  getUserRoleLabel,
+  hasExecutiveRole,
+  normalizeUserRole,
+  setStoredUserRole,
+  userRoleStorageKey,
 } from '../lib/api-client'
 
 describe('api-client', () => {
@@ -66,5 +74,28 @@ describe('api-client', () => {
       Authorization: 'Bearer tok-abc',
       'Content-Type': 'application/json',
     })
+  })
+
+  it('normalizes, stores, checks, and clears user roles in localStorage', () => {
+    assert.equal(getStoredUserRole(), null)
+    assert.equal(normalizeUserRole('Event Executive'), 'event_executive')
+    assert.equal(normalizeUserRole('pr-office-executive'), 'pr_office_executive')
+    assert.equal(normalizeUserRole('unknown_role'), null)
+
+    assert.equal(setStoredUserRole('event_executive'), 'event_executive')
+    assert.equal(window.localStorage.getItem(userRoleStorageKey), 'event_executive')
+    assert.equal(getStoredUserRole(), 'event_executive')
+    assert.equal(getUserRoleLabel('event_executive'), 'Event Executive')
+    assert.equal(hasExecutiveRole(['event_executive']), true)
+    assert.equal(hasExecutiveRole(['pr_office_executive']), false)
+
+    clearStoredUserRole()
+    assert.equal(getStoredUserRole(), null)
+
+    window.localStorage.setItem(fieldExecutiveTokenStorageKey, 'tok-xyz')
+    setStoredUserRole('pr_office_executive')
+    clearExecutiveAuthStorage()
+    assert.equal(getStoredAuthToken(), null)
+    assert.equal(getStoredUserRole(), null)
   })
 })

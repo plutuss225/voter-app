@@ -1,5 +1,9 @@
 import { queryOptions } from '@tanstack/react-query'
-import { getBackendUrl, getStoredLanguage } from '@/lib/api-client'
+import {
+  clearExecutiveAuthStorage,
+  getBackendUrl,
+  getStoredLanguage,
+} from '@/lib/api-client'
 import {
   fetchExecutiveVotersPage,
   FieldExecutiveVotersError,
@@ -31,6 +35,22 @@ export interface ExecutiveReportStats {
 export interface ExecutiveReportStatsFilters {
   wardName?: string
   wardNo?: string
+}
+
+export interface DailyVisitTrendItem {
+  day: string
+  shortDay: string
+  dayIndex: number
+  count: number
+}
+
+export interface DailyVisitTrendResponse {
+  role: string | null
+  visitType: string | null
+  partyCode: string | null
+  totalVisits: number
+  counts: Record<string, number>
+  trend: DailyVisitTrendItem[]
 }
 
 export class FieldExecutiveReportError extends Error {
@@ -146,7 +166,7 @@ export async function fetchExecutiveReportStats(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+      clearExecutiveAuthStorage()
     }
     throw new FieldExecutiveReportError(
       getErrorMessage(responseBody) ??
@@ -274,7 +294,7 @@ export async function fetchExecutiveVisitsTrend(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+      clearExecutiveAuthStorage()
     }
     throw new FieldExecutiveReportError(
       getErrorMessage(responseBody) ??
@@ -384,7 +404,7 @@ export async function fetchExecutiveWardProgress(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+      clearExecutiveAuthStorage()
     }
     throw new FieldExecutiveReportError(
       getErrorMessage(responseBody) ??
@@ -547,7 +567,7 @@ export async function fetchExecutiveVoterCounts(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
-      window.localStorage.removeItem(fieldExecutiveTokenStorageKey)
+      clearExecutiveAuthStorage()
     }
     throw new FieldExecutiveReportError(
       getErrorMessage(responseBody) ??
@@ -693,5 +713,123 @@ export function executiveWardVoterStatusCountsQueryOptions(
     retry: (failureCount, error) =>
       !(error instanceof FieldExecutiveVotersError && error.status === 401) &&
       failureCount < 1,
+  })
+}
+
+const DEFAULT_WEEKDAY_TREND: DailyVisitTrendItem[] = [
+  { day: 'Sunday', shortDay: 'Sun', dayIndex: 0, count: 0 },
+  { day: 'Monday', shortDay: 'Mon', dayIndex: 1, count: 0 },
+  { day: 'Tuesday', shortDay: 'Tue', dayIndex: 2, count: 0 },
+  { day: 'Wednesday', shortDay: 'Wed', dayIndex: 3, count: 0 },
+  { day: 'Thursday', shortDay: 'Thu', dayIndex: 4, count: 0 },
+  { day: 'Friday', shortDay: 'Fri', dayIndex: 5, count: 0 },
+  { day: 'Saturday', shortDay: 'Sat', dayIndex: 6, count: 0 },
+]
+
+export async function fetchExecutiveDailyVisitsTrend(): Promise<DailyVisitTrendResponse> {
+  const headers: HeadersInit = {
+    Accept: 'application/json',
+  }
+  if (typeof window !== 'undefined') {
+    const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
+    if (token) {
+      headers.Authorization = `Bearer ${token}`
+      headers['x-lang'] = getStoredLanguage()
+    }
+  }
+
+  let response: Response
+  try {
+    response = await fetch(getBackendUrl('/field-executives/reports/daily-visits-trend'), {
+      headers,
+      cache: 'no-store',
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error
+    }
+    throw new FieldExecutiveReportError(
+      'Unable to reach the daily visit trend service.',
+      502,
+    )
+  }
+
+  let responseBody: unknown
+  try {
+    responseBody = await response.json()
+  } catch {
+    throw new FieldExecutiveReportError(
+      'The daily visit trend service returned an invalid response.',
+      response.status,
+    )
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      clearExecutiveAuthStorage()
+    }
+    throw new FieldExecutiveReportError(
+      getErrorMessage(responseBody) ??
+        `Could not load daily visit trend (status ${response.status}).`,
+      response.status,
+    )
+  }
+
+  const payload =
+    isRecord(responseBody) && isRecord(responseBody.data)
+      ? responseBody.data
+      : responseBody
+
+  if (!isRecord(payload)) {
+    throw new FieldExecutiveReportError(
+      'The daily visit trend service returned an invalid response.',
+      502,
+    )
+  }
+
+  const rawTrend = Array.isArray(payload.trend) ? payload.trend : []
+  const trend: DailyVisitTrendItem[] =
+    rawTrend.length > 0
+      ? rawTrend
+          .filter(isRecord)
+          .map((item, idx) => ({
+            day: toOptionalString(item.day) ?? DEFAULT_WEEKDAY_TREND[idx]?.day ?? '',
+            shortDay:
+              toOptionalString(item.shortDay) ?? DEFAULT_WEEKDAY_TREND[idx]?.shortDay ?? '',
+            dayIndex: toNumber(item.dayIndex, idx),
+            count: toNumber(item.count, 0),
+          }))
+      : DEFAULT_WEEKDAY_TREND
+
+  const rawCounts = isRecord(payload.counts) ? payload.counts : {}
+  const counts: Record<string, number> = {}
+  for (const item of trend) {
+    counts[item.day] = toNumber(rawCounts[item.day], item.count)
+  }
+
+  return {
+    role: toOptionalString(payload.role),
+    visitType: toOptionalString(payload.visitType),
+    partyCode: toOptionalString(payload.partyCode),
+    totalVisits: toNumber(
+      payload.totalVisits,
+      trend.reduce((sum, item) => sum + item.count, 0),
+    ),
+    counts,
+    trend,
+  }
+}
+
+export function executiveDailyVisitsTrendQueryOptions(enabled = true) {
+  return queryOptions<DailyVisitTrendResponse, FieldExecutiveReportError>({
+    queryKey: ['field-executive-daily-visits-trend'] as const,
+    enabled,
+    queryFn: fetchExecutiveDailyVisitsTrend,
+    staleTime: 30_000,
+    retry: (failureCount, error) =>
+      !(
+        error instanceof FieldExecutiveReportError &&
+        (error.status === 401 || error.status === 403)
+      ) && failureCount < 1,
   })
 }

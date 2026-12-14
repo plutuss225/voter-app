@@ -6,7 +6,14 @@ import { useRouter } from 'next/navigation'
 import { useMutation } from '@tanstack/react-query'
 import { ArrowRight, Eye, EyeOff, Loader2, LockKeyhole, UserRound } from 'lucide-react'
 import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
-import { fieldExecutiveTokenStorageKey, getBackendUrl, voterTokenStorageKey } from '@/lib/api-client'
+import {
+  fieldExecutiveTokenStorageKey,
+  getBackendUrl,
+  getUserRoleLabel,
+  setStoredUserRole,
+  type UserRole,
+  voterTokenStorageKey,
+} from '@/lib/api-client'
 import { loginVoter } from '@/lib/voter-auth'
 
 interface FieldExecutiveSignin {
@@ -16,17 +23,41 @@ interface FieldExecutiveSignin {
   password: string
 }
 
+interface FieldExecutiveSigninResult {
+  token: string
+  role: UserRole
+}
+
 function getApiErrorMessage(payload: unknown): string | null {
   if (typeof payload === 'object' && payload !== null) {
     if ('message' in payload && typeof payload.message === 'string' && payload.message.trim()) {
       return payload.message
+    }
+    if ('error' in payload && typeof payload.error === 'string' && payload.error.trim()) {
+      return payload.error
     }
   }
 
   return null
 }
 
-async function signInFieldExecutive(credentials: FieldExecutiveSignin): Promise<void> {
+function extractStaffRole(payload: Record<string, unknown>): unknown {
+  if (typeof payload.role === 'string' && payload.role.trim()) {
+    return payload.role
+  }
+  if (
+    typeof payload.fieldExecutive === 'object' &&
+    payload.fieldExecutive !== null &&
+    'role' in payload.fieldExecutive
+  ) {
+    return payload.fieldExecutive.role
+  }
+  return 'field_executive'
+}
+
+async function signInFieldExecutive(
+  credentials: FieldExecutiveSignin,
+): Promise<FieldExecutiveSigninResult> {
   const response = await fetch(getBackendUrl('/field-executives/signin'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -42,7 +73,7 @@ async function signInFieldExecutive(credentials: FieldExecutiveSignin): Promise<
   if (!response.ok) {
     throw new Error(
       response.status === 401
-        ? 'Invalid email or password. Please try again.'
+        ? getApiErrorMessage(responseBody) ?? 'Invalid email or password. Please try again.'
         : getApiErrorMessage(responseBody) ??
             (typeof responseBody === 'string' && responseBody
               ? responseBody
@@ -60,7 +91,15 @@ async function signInFieldExecutive(credentials: FieldExecutiveSignin): Promise<
     throw new Error('The sign-in service returned no authentication token.')
   }
 
+  const rawRole = extractStaffRole(responseBody as Record<string, unknown>)
+  const savedRole = setStoredUserRole(rawRole) ?? 'field_executive'
+  if (savedRole === 'field_executive') {
+    setStoredUserRole('field_executive')
+  }
   window.localStorage.setItem(fieldExecutiveTokenStorageKey, responseBody.token)
+  window.localStorage.removeItem(voterTokenStorageKey)
+
+  return { token: responseBody.token, role: savedRole }
 }
 
 export default function LoginPage() {
@@ -343,7 +382,8 @@ export default function LoginPage() {
               role="status"
               className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs text-emerald-800"
             >
-              {t('Login successful. Redirecting...')}
+              {t('Login successful')} ({t(getUserRoleLabel(signinMutation.data.role))}).{' '}
+              {t('Redirecting...')}
             </p>
           )}
 

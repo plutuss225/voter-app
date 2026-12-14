@@ -1,5 +1,10 @@
 import { queryOptions } from '@tanstack/react-query'
-import { getAuthHeaders, getBackendUrl } from '@/lib/api-client'
+import {
+  clearExecutiveAuthStorage,
+  getAuthHeaders,
+  getBackendUrl,
+  setStoredUserRole,
+} from '@/lib/api-client'
 
 export interface FieldExecutiveProfile {
   id?: number
@@ -52,8 +57,13 @@ function isFieldExecutiveProfile(value: unknown): value is FieldExecutiveProfile
 }
 
 function getErrorMessage(value: unknown): string | null {
-  if (isRecord(value) && typeof value.message === 'string' && value.message.trim()) {
-    return value.message
+  if (isRecord(value)) {
+    if (typeof value.message === 'string' && value.message.trim()) {
+      return value.message
+    }
+    if (typeof value.error === 'string' && value.error.trim()) {
+      return value.error
+    }
   }
 
   return null
@@ -76,6 +86,9 @@ async function fetchFieldExecutiveProfile(): Promise<FieldExecutiveProfile> {
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      clearExecutiveAuthStorage()
+    }
     throw new FieldExecutiveProfileError(
       getErrorMessage(responseBody) ??
         `Could not load your profile (status ${response.status}).`,
@@ -88,6 +101,10 @@ async function fetchFieldExecutiveProfile(): Promise<FieldExecutiveProfile> {
       'The profile service returned an invalid response.',
       502,
     )
+  }
+
+  if (responseBody.fieldExecutive.role) {
+    setStoredUserRole(responseBody.fieldExecutive.role)
   }
 
   return responseBody.fieldExecutive
