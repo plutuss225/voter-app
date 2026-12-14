@@ -9,6 +9,8 @@ export interface FieldExecutiveProfile {
   name?: string
   phone?: string
   email?: string
+  role?: string
+  executiveType?: string
   isActive?: boolean
   lastLoginAt?: string | null
   createdAt?: string
@@ -39,6 +41,8 @@ function isFieldExecutiveProfile(value: unknown): value is FieldExecutiveProfile
     (value.name === undefined || typeof value.name === 'string') &&
     (value.phone === undefined || typeof value.phone === 'string') &&
     (value.email === undefined || typeof value.email === 'string') &&
+    (value.role === undefined || typeof value.role === 'string') &&
+    (value.executiveType === undefined || typeof value.executiveType === 'string') &&
     (value.isActive === undefined || typeof value.isActive === 'boolean') &&
     (value.lastLoginAt === undefined ||
       value.lastLoginAt === null ||

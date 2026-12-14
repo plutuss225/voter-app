@@ -385,7 +385,7 @@ const DEFAULT_VILLAGE_LOCAL_AREAS = [
                 <ChevronDown size={15} className={`transition ${wardOpen ? 'rotate-180' : ''}`} />
               </button>
               {wardOpen && assignedWards.length > 0 && (
-                <div className="absolute right-0 top-[calc(100%+8px)] z-20 min-w-[240px] rounded-xl border border-black/5 bg-white p-1.5 text-[#282521] shadow-xl">
+                <div className="absolute right-0 top-[calc(100%+8px)] z-20 max-h-60 w-64 overflow-y-auto rounded-xl border border-black/5 bg-white p-1.5 text-[#282521] shadow-xl">
                   {assignedWards.map((item) => (
                     <button
                       key={String(item.id ?? item.resolvedWardName)}
@@ -414,6 +414,15 @@ const DEFAULT_VILLAGE_LOCAL_AREAS = [
                       {item.resolvedWardName}
                     </button>
                   ))}
+                  <div className="mt-1 border-t border-[#f0ede8] pt-1">
+                    <Link
+                      href="/wards"
+                      onClick={() => setWardOpen(false)}
+                      className="flex w-full items-center justify-center rounded-lg px-3 py-2 text-xs font-semibold text-[#d95424] transition hover:bg-[#fff7f0]"
+                    >
+                      {t('View All Wards')}
+                    </Link>
+                  </div>
                 </div>
               )}
             </div>
