@@ -34,7 +34,6 @@ import { LanguageSwitcher, useLanguage } from '@/components/LanguageProvider'
 import { useUserRole } from '@/components/RoleGuard'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
 import { VoterRecordStatusSelect } from '@/components/VoterRecordStatusSelect'
-import { normalizeUserRole, type UserRole } from '@/lib/api-client'
 import { fieldExecutiveProfileQueryOptions } from '@/lib/field-executive-profile'
 import {
   createExecutiveVoterMismatch,
@@ -204,6 +203,11 @@ export default function VoterDetailsPage() {
   const [isStarred, setIsStarred] = useState<boolean>(false)
   const [statusDialogOpen, setStatusDialogOpen] = useState<boolean>(false)
   const [mismatchOpen, setMismatchOpen] = useState(false)
+  const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
+  const execRole = String(
+    profileQuery.data?.role ?? profileQuery.data?.executiveType ?? '',
+  ).toLowerCase()
+  const hideFamilyTab = execRole.includes('event') || execRole.includes('pr')
   const [mismatchForm, setMismatchForm] = useState<ExecutiveVoterMismatchInput>({})
   const mismatchMutation = useMutation({
     mutationFn: (input: ExecutiveVoterMismatchInput) =>
@@ -1018,73 +1022,27 @@ export default function VoterDetailsPage() {
               <User size={15} />
               <span>{t('Voter Profile')}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('family')}
-              className={`flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
-                activeTab === 'family'
-                  ? 'border-[#d95424] text-[#d95424]'
-                  : 'border-transparent text-[#7a746e] hover:text-[#282521]'
-              }`}
-            >
-              <Users size={15} />
-              <span>{t('Family Members')}</span>
-              <span
-                className={`ml-1 rounded-full px-1.5 py-0.2 text-[10px] font-bold sm:px-2 sm:py-0.5 sm:text-xs ${
-                  activeTab === 'family'
-                    ? 'bg-[#ffe9dc] text-[#c4491c]'
-                    : 'bg-[#f0ebe5] text-[#7a746e]'
-                }`}
-              >
-                {familyMembers.length}
-              </span>
-            </button>
-            {currentRole === 'event_executive' && (
+            {!hideFamilyTab && (
               <button
                 type="button"
-                onClick={() => setActiveTab('events')}
-                className={`flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
-                  activeTab === 'events'
+                onClick={() => setActiveTab('family')}
+                className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
+                  activeTab === 'family'
                     ? 'border-[#d95424] text-[#d95424]'
                     : 'border-transparent text-[#7a746e] hover:text-[#282521]'
                 }`}
               >
-                <Calendar size={15} />
-                <span>{t('Events')}</span>
+                <Users size={15} />
+                <span>{t('Family Members')}</span>
                 <span
                   className={`ml-1 rounded-full px-1.5 py-0.2 text-[10px] font-bold sm:px-2 sm:py-0.5 sm:text-xs ${
-                    activeTab === 'events'
+                    activeTab === 'family'
                       ? 'bg-[#ffe9dc] text-[#c4491c]'
                       : 'bg-[#f0ebe5] text-[#7a746e]'
                   }`}
                 >
-                  {visitedEvents.length || voter.eventVisitCount || 0}
+                  {familyMembers.length}
                 </span>
-              </button>
-            )}
-            {currentRole === 'pr_office_executive' && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('pr-visits')}
-                className={`flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
-                  activeTab === 'pr-visits'
-                    ? 'border-[#d95424] text-[#d95424]'
-                    : 'border-transparent text-[#7a746e] hover:text-[#282521]'
-                }`}
-              >
-                <Building size={15} />
-                <span>{t('PR Office Visits')}</span>
-                {prOfficeVisitsQuery.data?.pages[0]?.pagination.total !== undefined && (
-                  <span
-                    className={`ml-1 rounded-full px-1.5 py-0.2 text-[10px] font-bold sm:px-2 sm:py-0.5 sm:text-xs ${
-                      activeTab === 'pr-visits'
-                        ? 'bg-[#ffe9dc] text-[#c4491c]'
-                        : 'bg-[#f0ebe5] text-[#7a746e]'
-                    }`}
-                  >
-                    {prOfficeVisitsTotal}
-                  </span>
-                )}
               </button>
             )}
           </div>
@@ -1509,11 +1467,6 @@ export default function VoterDetailsPage() {
                                     />
                                   )}
                                 </div>
-                                {familyConditionErrors[memberKey] && (
-                                  <p role="alert" className="mt-1 text-[11px] text-rose-700">
-                                    {familyConditionErrors[memberKey]}
-                                  </p>
-                                )}
                               </td>
                               <td className="px-4 py-3 font-mono text-[#5f5952]">
                                 {displayValue(member.epicNumber)}
@@ -1525,9 +1478,7 @@ export default function VoterDetailsPage() {
                                 {displayValue(member.mobile)}
                               </td>
                               <td className="px-4 py-3 text-[#3b3631]">
-                                {[member.relationshipToHead, member.relationType]
-                                  .filter(Boolean)
-                                  .join(' · ') || '—'}
+                                {displayValue(member.relationshipToHead ?? member.relationType)}
                               </td>
                               <td className="px-4 py-3 font-mono text-[#3b3631]">
                                 {member.serialNumber !== null &&
@@ -1615,9 +1566,7 @@ export default function VoterDetailsPage() {
                                 )}
                               </div>
                               <p className="text-[11px] font-semibold text-[#c45b2c]">
-                                {[member.relationshipToHead, member.relationType]
-                                  .filter(Boolean)
-                                  .join(' · ') || '—'}
+                                {displayValue(member.relationshipToHead ?? member.relationType)}
                               </p>
                               {familyConditionErrors[memberKey] && (
                                 <p role="alert" className="mt-1 text-[11px] text-rose-700">

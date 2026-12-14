@@ -255,7 +255,7 @@ export default function HomePage() {
                     <span className="text-xs font-bold sm:text-sm">{t("Today's Plan")}</span>
                   </div>
                   <Link
-                    href="/search"
+                    href="/wards"
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/90 hover:text-white sm:text-xs"
                   >
                     <span>{t('View All')}</span>
