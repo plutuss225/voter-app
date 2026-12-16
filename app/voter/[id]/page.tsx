@@ -1045,6 +1045,34 @@ export default function VoterDetailsPage() {
                 </span>
               </button>
             )}
+            {(currentRole === 'event_executive' || currentRole === 'field_executive') && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('events')}
+                className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
+                  activeTab === 'events'
+                    ? 'border-[#d95424] text-[#d95424]'
+                    : 'border-transparent text-[#7a746e] hover:text-[#282521]'
+                }`}
+              >
+                <Clock size={15} />
+                <span>{t('Event Visits')}</span>
+              </button>
+            )}
+            {(currentRole === 'pr_office_executive' || currentRole === 'field_executive') && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('pr-visits')}
+                className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-3 text-xs font-semibold transition sm:flex-initial sm:justify-start sm:gap-2 sm:px-5 sm:py-3.5 sm:text-sm ${
+                  activeTab === 'pr-visits'
+                    ? 'border-[#d95424] text-[#d95424]'
+                    : 'border-transparent text-[#7a746e] hover:text-[#282521]'
+                }`}
+              >
+                <Building size={15} />
+                <span>{t('PR Office Visits')}</span>
+              </button>
+            )}
           </div>
 
           {/* Tab 1: Voter Profile, Ward & Family Info */}

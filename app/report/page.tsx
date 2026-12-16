@@ -6,7 +6,9 @@ import { useQuery } from '@tanstack/react-query'
 import BottomNav from '@/components/BottomNav'
 import { useLanguage } from '@/components/LanguageProvider'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
+import { getStoredUserRole, normalizeUserRole } from '@/lib/api-client'
 import { fieldExecutivePartyQueryOptions } from '@/lib/field-executive-party'
+import { fieldExecutiveProfileQueryOptions } from '@/lib/field-executive-profile'
 import {
   FieldExecutiveReportError,
   fieldExecutiveReportStatsQueryOptions,
@@ -61,6 +63,14 @@ interface WardOptionMeta {
 
 export default function ReportPage() {
   const { t } = useLanguage()
+  const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
+  const currentRole = normalizeUserRole(profileQuery.data?.role) ?? getStoredUserRole()
+  const reportHeading =
+    currentRole === 'pr_office_executive'
+      ? t('PR Office Visit Report')
+      : currentRole === 'event_executive'
+        ? t('Event Visit Report')
+        : t('Field Executive Report')
   const [period, setPeriod] = useState<Period>('today')
   const [activePoint, setActivePoint] = useState<number | null>(3) // Default highlighted Thu
   const [selectedWard, setSelectedWard] = useState('all')
@@ -93,14 +103,20 @@ export default function ReportPage() {
   )
 
   const reportFilters = useMemo(
-    () =>
-      selectedWardMeta
+    () => ({
+      ...(selectedWardMeta
         ? {
             wardName: selectedWardMeta.wardName,
             wardNo: selectedWardMeta.wardNo,
           }
-        : {},
-    [selectedWardMeta],
+        : {}),
+      ...(currentRole === 'pr_office_executive'
+        ? { visitType: 'pr_office' as const }
+        : currentRole === 'event_executive'
+          ? { visitType: 'event' as const }
+          : {}),
+    }),
+    [selectedWardMeta, currentRole],
   )
 
   const statsQuery = useQuery(fieldExecutiveReportStatsQueryOptions(reportFilters))
