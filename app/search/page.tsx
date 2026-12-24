@@ -128,11 +128,20 @@ function getStatusColorDotClass(voter: ExecutiveVoter): string | null {
   return null
 }
 
+const ASSEMBLY_STORAGE_KEY = 'selected-assembly-constituency'
+
+const ASSEMBLY_CONSTITUENCIES = [
+  { key: 'Maval', label: 'Maval Assembly Constituency' },
+  { key: 'Pimpri', label: 'Pimpri Assembly Constituency' },
+  { key: 'Chinchwad', label: 'Chinchwad Assembly Constituency' },
+] as const
+
 export default function SearchPage() {
   const { t } = useLanguage()
   const router = useRouter()
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [selectedConstituency, setSelectedConstituency] = useState('')
   const [requestedWard, setRequestedWard] = useState<{
     wardNo: string | null
     wardName: string | null
@@ -144,6 +153,16 @@ export default function SearchPage() {
     if (initialQuery) {
       setQuery(initialQuery)
       setDebouncedQuery(initialQuery)
+    }
+    const constituency = searchParams.get('constituency')?.trim()
+    if (constituency) {
+      setSelectedConstituency(constituency)
+      window.localStorage.setItem(ASSEMBLY_STORAGE_KEY, constituency)
+    } else {
+      const savedConstituency = window.localStorage.getItem(ASSEMBLY_STORAGE_KEY)?.trim()
+      if (savedConstituency) {
+        setSelectedConstituency(savedConstituency)
+      }
     }
     const wardNo = searchParams.get('wardNo')
     const wardName = searchParams.get('wardName')
@@ -160,7 +179,7 @@ export default function SearchPage() {
 
   const partyQuery = useQuery(fieldExecutivePartyQueryOptions)
 
-  const assignedWards = useMemo(() => {
+  const allAssignedWards = useMemo(() => {
     const wards = partyQuery.data?.wards ?? []
     return wards
       .map((ward) => {
@@ -176,6 +195,30 @@ export default function SearchPage() {
       })
       .filter((ward) => Boolean(ward.resolvedWardName))
   }, [partyQuery.data?.wards])
+
+  const assignedWards = useMemo(() => {
+    if (!selectedConstituency) return allAssignedWards
+    const needle = selectedConstituency.toLowerCase()
+    return allAssignedWards.filter((ward) =>
+      ward.constituency?.toLowerCase().includes(needle),
+    )
+  }, [allAssignedWards, selectedConstituency])
+
+  const selectedConstituencyShortLabel = useMemo(() => {
+    if (!selectedConstituency) return ''
+    const match = ASSEMBLY_CONSTITUENCIES.find(
+      (item) => item.key.toLowerCase() === selectedConstituency.toLowerCase(),
+    )
+    return match ? match.key : selectedConstituency
+  }, [selectedConstituency])
+
+  const selectedConstituencyLabel = useMemo(() => {
+    if (!selectedConstituency) return ''
+    const match = ASSEMBLY_CONSTITUENCIES.find(
+      (item) => item.key.toLowerCase() === selectedConstituency.toLowerCase(),
+    )
+    return match ? match.label : `${selectedConstituency} Assembly Constituency`
+  }, [selectedConstituency])
 
   useEffect(() => {
     if (!requestedWard || assignedWards.length === 0) return
@@ -365,8 +408,15 @@ const DEFAULT_VILLAGE_LOCAL_AREAS = [
       <header className="relative overflow-visible bg-gradient-to-br from-[#f27b32] via-[#ef6b2f] to-[#d95424] text-white">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,214,152,0.26),transparent_46%)]" />
         <div className="relative mx-auto max-w-6xl px-5 pb-16 sm:px-8 sm:pb-20">
-          <div className="flex h-[76px] items-center justify-end border-b border-white/20">
-            <div className="relative">
+          <div className="flex h-[76px] items-center justify-between gap-2 border-b border-white/20">
+            <div className="min-w-0">
+              {selectedConstituencyShortLabel ? (
+                <span className="truncate text-sm font-bold text-white sm:text-base">
+                  {t(selectedConstituencyShortLabel)}
+                </span>
+              ) : null}
+            </div>
+            <div className="relative shrink-0">
               <button
                 type="button"
                 onClick={() => setWardOpen(!wardOpen)}
@@ -469,14 +519,22 @@ const DEFAULT_VILLAGE_LOCAL_AREAS = [
       <section id="voter-list" className="mx-auto max-w-6xl px-5 pb-14 pt-[68px] sm:px-8 sm:pt-[76px]">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold tracking-[-0.025em]">{t('Registered voters')}</h2>
+            <h2 className="text-lg font-semibold tracking-[-0.025em]">
+              {selectedConstituencyLabel
+                ? t(selectedConstituencyLabel)
+                : t('Registered voters')}
+            </h2>
             <p className="mt-1 text-sm text-[#8b857e]">
               {activeWardName
                 ? t('{count} voters in {ward}', {
                     count: totalCount,
                     ward: activeWardName,
                   })
-                : t('Select a ward to view voter records')}
+                : selectedConstituencyLabel
+                  ? t('No wards assigned in {constituency}', {
+                      constituency: t(selectedConstituencyLabel),
+                    })
+                  : t('Select a ward to view voter records')}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -573,10 +631,36 @@ const DEFAULT_VILLAGE_LOCAL_AREAS = [
               <div className="mb-3 grid size-12 place-items-center rounded-2xl bg-[#fff3e9] text-[#dc6d32]">
                 <MapPin size={21} />
               </div>
-              <p className="text-sm font-semibold">{t('No wards assigned')}</p>
-              <p className="mt-1 text-sm text-[#89837b]">
-                {t('No wards are assigned to this field executive account.')}
+              <p className="text-sm font-semibold">
+                {selectedConstituencyLabel
+                  ? t('No wards assigned in {constituency}', {
+                      constituency: t(selectedConstituencyLabel),
+                    })
+                  : t('No wards assigned')}
               </p>
+              <p className="mt-1 text-sm text-[#89837b]">
+                {selectedConstituencyLabel
+                  ? t('No wards for this assembly constituency are assigned to this account.')
+                  : t('No wards are assigned to this field executive account.')}
+              </p>
+              {selectedConstituencyLabel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedConstituency('')
+                    window.localStorage.removeItem(ASSEMBLY_STORAGE_KEY)
+                    const searchParams = new URLSearchParams(window.location.search)
+                    searchParams.delete('constituency')
+                    const queryString = searchParams.toString()
+                    router.replace(queryString ? `/search?${queryString}` : '/search', {
+                      scroll: false,
+                    })
+                  }}
+                  className="mt-4 inline-flex cursor-pointer items-center rounded-xl bg-[#d95424] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#c34719]"
+                >
+                  {t('Show All Wards')}
+                </button>
+              )}
             </div>
           ) : voters.length > 0 ? (
             <>
