@@ -18,9 +18,11 @@ import {
 } from 'lucide-react'
 import { useLanguage } from '@/components/LanguageProvider'
 import {
-  FieldExecutivePartyError,
-  fieldExecutivePartyQueryOptions,
-} from '@/lib/field-executive-party'
+  FieldExecutiveAssembliesError,
+  fieldExecutiveAssembliesQueryOptions,
+  fieldExecutiveAssemblyWardsQueryOptions,
+  getAssemblySlug,
+} from '@/lib/field-executive-assemblies'
 import { fieldExecutiveWardProgressQueryOptions } from '@/lib/field-executive-reports'
 import {
   fieldExecutiveVotersInfiniteQueryOptions,
@@ -137,12 +139,16 @@ const ASSEMBLY_CONSTITUENCIES = [
 ] as const
 
 export default function SearchPage() {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
   const router = useRouter()
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [selectedConstituency, setSelectedConstituency] = useState('')
   const [requestedWard, setRequestedWard] = useState<{
+    wardNo: string | null
+    wardName: string | null
+  } | null>(null)
+  const [urlWard, setUrlWard] = useState<{
     wardNo: string | null
     wardName: string | null
   } | null>(null)
@@ -166,10 +172,14 @@ export default function SearchPage() {
     }
     const wardNo = searchParams.get('wardNo')
     const wardName = searchParams.get('wardName')
-    if (wardNo || wardName) setRequestedWard({ wardNo, wardName })
+    if (wardNo || wardName) {
+      setRequestedWard({ wardNo, wardName })
+      setUrlWard({ wardNo, wardName })
+    }
   }, [])
   const [selectedWardName, setSelectedWardName] = useState('')
   const [wardOpen, setWardOpen] = useState(false)
+  const [wardDropdownQuery, setWardDropdownQuery] = useState('')
   const [ageFilter, setAgeFilter] = useState<'all' | '18-25' | '26-40' | '41-60' | '60+'>('all')
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female' | 'other'>('all')
   const [areaFilter, setAreaFilter] = useState<string>('all')
@@ -177,32 +187,60 @@ export default function SearchPage() {
   const searchInputRef = useRef<HTMLInputElement>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
 
-  const partyQuery = useQuery(fieldExecutivePartyQueryOptions)
+  const assembliesQuery = useQuery(fieldExecutiveAssembliesQueryOptions())
 
-  const allAssignedWards = useMemo(() => {
-    const wards = partyQuery.data?.wards ?? []
+  const matchedAssembly = useMemo(() => {
+    const list = assembliesQuery.data ?? []
+    if (list.length === 0) return null
+    if (!selectedConstituency) return list[0]
+    const needle = selectedConstituency.trim().toLowerCase()
+    return (
+      list.find(
+        (item) =>
+          getAssemblySlug(item) === needle ||
+          item.assemblyCode.trim().toLowerCase() === needle ||
+          item.name.trim().toLowerCase() === needle ||
+          String(item.id) === needle,
+      ) ?? list[0]
+    )
+  }, [assembliesQuery.data, selectedConstituency])
+
+  const assemblyWardsQuery = useQuery(
+    fieldExecutiveAssemblyWardsQueryOptions(matchedAssembly?.id ?? null),
+  )
+
+  const assignedWards = useMemo(() => {
+    const wards = assemblyWardsQuery.data?.data ?? []
     return wards
       .map((ward) => {
         const wardName =
-          ward.wardName?.trim() ||
-          (ward.wardNo !== undefined && ward.wardNo !== null && String(ward.wardNo).trim()
-            ? `Ward ${ward.wardNo}`
-            : '')
+          language === 'mr' && ward.wardNameMr
+            ? ward.wardNameMr
+            : ward.wardName?.trim() ||
+              (ward.wardNo ? `Ward ${ward.wardNo}` : '')
         return {
           ...ward,
           resolvedWardName: wardName,
         }
       })
       .filter((ward) => Boolean(ward.resolvedWardName))
-  }, [partyQuery.data?.wards])
+  }, [assemblyWardsQuery.data?.data, language])
 
-  const assignedWards = useMemo(() => {
-    if (!selectedConstituency) return allAssignedWards
-    const needle = selectedConstituency.toLowerCase()
-    return allAssignedWards.filter((ward) =>
-      ward.constituency?.toLowerCase().includes(needle),
+  const filteredDropdownWards = useMemo(() => {
+    const q = wardDropdownQuery.trim().toLowerCase()
+    if (!q) return assignedWards
+    return assignedWards.filter(
+      (item) =>
+        item.resolvedWardName.toLowerCase().includes(q) ||
+        item.wardNo.toLowerCase().includes(q) ||
+        (item.wardNameMr?.toLowerCase().includes(q) ?? false) ||
+        (item.pollingBooth?.toLowerCase().includes(q) ?? false),
     )
-  }, [allAssignedWards, selectedConstituency])
+  }, [assignedWards, wardDropdownQuery])
+
+  const wardsLoading =
+    assembliesQuery.isPending ||
+    (matchedAssembly !== null && assemblyWardsQuery.isPending)
 
   const selectedConstituencyShortLabel = useMemo(() => {
     if (!selectedConstituency) return ''
@@ -239,8 +277,8 @@ export default function SearchPage() {
     ) {
       return selectedWardName
     }
-    return assignedWards[0]?.resolvedWardName ?? ''
-  }, [assignedWards, selectedWardName])
+    return assignedWards[0]?.resolvedWardName ?? urlWard?.wardName?.trim() ?? ''
+  }, [assignedWards, selectedWardName, urlWard?.wardName])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -255,26 +293,23 @@ export default function SearchPage() {
     [assignedWards, activeWardName],
   )
 
+  const resolvedWardNo =
+    activeWard?.wardNo !== undefined &&
+    activeWard?.wardNo !== null &&
+    String(activeWard.wardNo).trim() !== ''
+      ? String(activeWard.wardNo).trim()
+      : urlWard?.wardNo?.trim() || undefined
+
   const wardProgressQuery = useQuery(
     fieldExecutiveWardProgressQueryOptions({
-      wardNo:
-        activeWard?.wardNo !== undefined &&
-        activeWard?.wardNo !== null &&
-        String(activeWard.wardNo).trim() !== ''
-          ? String(activeWard.wardNo).trim()
-          : undefined,
+      wardNo: resolvedWardNo,
       wardName: activeWardName,
     }),
   )
 
   const votersQuery = useInfiniteQuery(
     fieldExecutiveVotersInfiniteQueryOptions({
-      wardNo:
-        activeWard?.wardNo !== undefined &&
-        activeWard?.wardNo !== null &&
-        String(activeWard.wardNo).trim() !== ''
-          ? String(activeWard.wardNo).trim()
-          : undefined,
+      wardNo: resolvedWardNo,
       wardName: activeWardName,
       search: debouncedQuery,
       area: areaFilter !== 'all' ? areaFilter : undefined,
@@ -380,23 +415,27 @@ const DEFAULT_VILLAGE_LOCAL_AREAS = [
     votersQuery.data?.pages[0]?.pagination.total ?? voters.length
 
   const isAuthError =
-    (partyQuery.isError &&
-      partyQuery.error instanceof FieldExecutivePartyError &&
-      partyQuery.error.status === 401) ||
+    (assembliesQuery.isError &&
+      assembliesQuery.error instanceof FieldExecutiveAssembliesError &&
+      assembliesQuery.error.status === 401) ||
+    (assemblyWardsQuery.isError &&
+      assemblyWardsQuery.error instanceof FieldExecutiveAssembliesError &&
+      assemblyWardsQuery.error.status === 401) ||
     (votersQuery.isError &&
       votersQuery.error instanceof FieldExecutiveVotersError &&
       votersQuery.error.status === 401)
 
-  const activeErrorMessage = partyQuery.isError
-    ? partyQuery.error.message
-    : votersQuery.isError
-      ? votersQuery.error.message
-      : null
+  const activeErrorMessage = assembliesQuery.isError
+    ? assembliesQuery.error.message
+    : assemblyWardsQuery.isError
+      ? assemblyWardsQuery.error.message
+      : votersQuery.isError
+        ? votersQuery.error.message
+        : null
 
   const isInitialLoading =
-    partyQuery.isPending ||
-    (Boolean(activeWardName) && votersQuery.isPending) ||
-    (Boolean(activeWardName) && votersQuery.isFetching && !votersQuery.data && !votersQuery.isError)
+    votersQuery.isPending ||
+    (votersQuery.isFetching && !votersQuery.data && !votersQuery.isError)
 
   const handleSearchSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -428,46 +467,89 @@ const DEFAULT_VILLAGE_LOCAL_AREAS = [
                 <span>
                   {activeWardName
                     ? activeWardName
-                    : partyQuery.isPending
+                    : wardsLoading
                       ? t('Loading...')
                       : t('No ward assigned')}
                 </span>
                 <ChevronDown size={15} className={`transition ${wardOpen ? 'rotate-180' : ''}`} />
               </button>
               {wardOpen && assignedWards.length > 0 && (
-                <div className="absolute right-0 top-[calc(100%+8px)] z-20 max-h-60 w-64 overflow-y-auto rounded-xl border border-black/5 bg-white p-1.5 text-[#282521] shadow-xl">
-                  {assignedWards.map((item) => (
-                    <button
-                      key={String(item.id ?? item.resolvedWardName)}
-                      type="button"
+                <div className="absolute right-0 top-[calc(100%+8px)] z-30 flex w-72 max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-xl border border-black/10 bg-white text-[#282521] shadow-2xl">
+                  <div className="border-b border-[#f0ede8] p-2">
+                    <div className="relative">
+                      <Search
+                        size={14}
+                        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9a9087]"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        value={wardDropdownQuery}
+                        onChange={(e) => setWardDropdownQuery(e.target.value)}
+                        placeholder={t('Search ward name or number...')}
+                        className="h-9 w-full rounded-lg border border-[#e7e2dc] bg-[#fcfbfa] pl-8 pr-3 text-xs text-[#282521] outline-none focus:border-[#d95424] focus:bg-white"
+                      />
+                    </div>
+                    <p className="mt-1.5 px-1 text-[11px] font-medium text-[#8b857e]">
+                      {filteredDropdownWards.length} / {assignedWards.length} {t('Wards')}
+                    </p>
+                  </div>
+
+                  <div className="max-h-[55vh] overflow-y-auto p-1.5">
+                    {filteredDropdownWards.length > 0 ? (
+                      filteredDropdownWards.map((item) => (
+                        <button
+                          key={String(item.id ?? item.resolvedWardName)}
+                          type="button"
+                          onClick={() => {
+                            setSelectedWardName(item.resolvedWardName)
+                            setUrlWard({
+                              wardNo: String(item.wardNo ?? '').trim() || null,
+                              wardName: item.resolvedWardName,
+                            })
+                            const searchParams = new URLSearchParams(window.location.search)
+                            const wardNo = String(item.wardNo ?? '').trim()
+                            if (wardNo) {
+                              searchParams.set('wardNo', wardNo)
+                              searchParams.delete('wardName')
+                            } else {
+                              searchParams.delete('wardNo')
+                              searchParams.set('wardName', item.resolvedWardName)
+                            }
+                            const queryString = searchParams.toString()
+                            router.replace(queryString ? `/search?${queryString}` : '/search', {
+                              scroll: false,
+                            })
+                            setWardDropdownQuery('')
+                            setWardOpen(false)
+                          }}
+                          className={`block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-sm transition hover:bg-orange-50 ${
+                            activeWardName === item.resolvedWardName
+                              ? 'bg-orange-50/70 font-semibold text-[#d95424]'
+                              : ''
+                          }`}
+                        >
+                          {item.resolvedWardName}
+                        </button>
+                      ))
+                    ) : (
+                      <p className="px-3 py-4 text-center text-xs text-[#8b857e]">
+                        {t('No wards found.')}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="border-t border-[#f0ede8] bg-[#fcfbfa] p-1.5">
+                    <Link
+                      href={
+                        matchedAssembly
+                          ? `/assembly-constituency/${getAssemblySlug(matchedAssembly)}`
+                          : '/wards'
+                      }
                       onClick={() => {
-                        setSelectedWardName(item.resolvedWardName)
-                        const searchParams = new URLSearchParams(window.location.search)
-                        const wardNo = String(item.wardNo ?? '').trim()
-                        if (wardNo) {
-                          searchParams.set('wardNo', wardNo)
-                          searchParams.delete('wardName')
-                        } else {
-                          searchParams.delete('wardNo')
-                          searchParams.set('wardName', item.resolvedWardName)
-                        }
-                        const queryString = searchParams.toString()
-                        router.replace(queryString ? `/search?${queryString}` : '/search', {
-                          scroll: false,
-                        })
+                        setWardDropdownQuery('')
                         setWardOpen(false)
                       }}
-                      className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm hover:bg-orange-50 ${
-                        activeWardName === item.resolvedWardName ? 'font-semibold text-[#d95424]' : ''
-                      }`}
-                    >
-                      {item.resolvedWardName}
-                    </button>
-                  ))}
-                  <div className="mt-1 border-t border-[#f0ede8] pt-1">
-                    <Link
-                      href="/wards"
-                      onClick={() => setWardOpen(false)}
                       className="flex w-full items-center justify-center rounded-lg px-3 py-2 text-xs font-semibold text-[#d95424] transition hover:bg-[#fff7f0]"
                     >
                       {t('View All Wards')}
@@ -609,8 +691,10 @@ const DEFAULT_VILLAGE_LOCAL_AREAS = [
                 <button
                   type="button"
                   onClick={() => {
-                    if (partyQuery.isError) {
-                      void partyQuery.refetch()
+                    if (assembliesQuery.isError) {
+                      void assembliesQuery.refetch()
+                    } else if (assemblyWardsQuery.isError) {
+                      void assemblyWardsQuery.refetch()
                     } else {
                       void votersQuery.refetch()
                     }
@@ -625,42 +709,6 @@ const DEFAULT_VILLAGE_LOCAL_AREAS = [
             <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center" role="status">
               <Loader2 size={24} className="animate-spin text-[#d95424]" />
               <p className="text-sm text-[#79736d]">{t('Loading voter records...')}</p>
-            </div>
-          ) : assignedWards.length === 0 ? (
-            <div className="flex flex-col items-center px-6 py-16 text-center">
-              <div className="mb-3 grid size-12 place-items-center rounded-2xl bg-[#fff3e9] text-[#dc6d32]">
-                <MapPin size={21} />
-              </div>
-              <p className="text-sm font-semibold">
-                {selectedConstituencyLabel
-                  ? t('No wards assigned in {constituency}', {
-                      constituency: t(selectedConstituencyLabel),
-                    })
-                  : t('No wards assigned')}
-              </p>
-              <p className="mt-1 text-sm text-[#89837b]">
-                {selectedConstituencyLabel
-                  ? t('No wards for this assembly constituency are assigned to this account.')
-                  : t('No wards are assigned to this field executive account.')}
-              </p>
-              {selectedConstituencyLabel && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedConstituency('')
-                    window.localStorage.removeItem(ASSEMBLY_STORAGE_KEY)
-                    const searchParams = new URLSearchParams(window.location.search)
-                    searchParams.delete('constituency')
-                    const queryString = searchParams.toString()
-                    router.replace(queryString ? `/search?${queryString}` : '/search', {
-                      scroll: false,
-                    })
-                  }}
-                  className="mt-4 inline-flex cursor-pointer items-center rounded-xl bg-[#d95424] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#c34719]"
-                >
-                  {t('Show All Wards')}
-                </button>
-              )}
             </div>
           ) : voters.length > 0 ? (
             <>

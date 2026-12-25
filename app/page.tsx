@@ -11,6 +11,11 @@ import { useRequireExecutive, useUserRole } from '@/components/RoleGuard'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
 import { normalizeUserRole } from '@/lib/api-client'
 import {
+  FieldExecutiveAssembliesError,
+  fieldExecutiveAssembliesQueryOptions,
+  getAssemblySlug,
+} from '@/lib/field-executive-assemblies'
+import {
   FieldExecutivePartyError,
   fieldExecutivePartyQueryOptions,
 } from '@/lib/field-executive-party'
@@ -71,6 +76,7 @@ export default function HomePage() {
   const dailyTrendQuery = useQuery(executiveDailyVisitsTrendQueryOptions(isDailyTrendRole))
   const voterCountsQuery = useQuery(fieldExecutiveVoterCountsQueryOptions())
   const partyQuery = useQuery(fieldExecutivePartyQueryOptions)
+  const assembliesQuery = useQuery(fieldExecutiveAssembliesQueryOptions())
 
   const voterCountsData = voterCountsQuery.data
   const wardOptions = (partyQuery.data?.wards ?? []).flatMap((ward) => {
@@ -107,32 +113,11 @@ export default function HomePage() {
     }),
   )
   const wardVoterStatus = wardVoterStatusQuery.data
-  const assemblyConstituencies = [
-    {
-      key: 'Maval',
-      label: 'Maval Assembly Constituency',
-      href: '/search?constituency=Maval',
-    },
-    {
-      key: 'Pimpri',
-      label: 'Pimpri Assembly Constituency',
-      href: '/search?constituency=Pimpri',
-    },
-    {
-      key: 'Chinchwad',
-      label: 'Chinchwad Assembly Constituency',
-      href: '/search?constituency=Chinchwad',
-    },
-  ].map((item) => {
-    const matchingWards = (partyQuery.data?.wards ?? []).filter((ward) =>
-      ward.constituency?.toLowerCase().includes(item.key.toLowerCase()),
-    )
-    const totalVoters = matchingWards.reduce(
-      (sum, ward) => sum + (ward.voterCount ?? 0),
-      0,
-    )
-    return { ...item, totalVoters }
-  })
+  const assemblyConstituencies = assembliesQuery.data ?? []
+  const isAssembliesAuthError =
+    assembliesQuery.isError &&
+    assembliesQuery.error instanceof FieldExecutiveAssembliesError &&
+    assembliesQuery.error.status === 401
   const totalVotersCount = voterCountsData?.totalVotersCount
   const visitedVotersCount = voterCountsData?.visitedVotersCount
   const supportsPercent = voterCountsData?.supportsPercent
@@ -310,35 +295,71 @@ export default function HomePage() {
                 </div>
 
                 {/* Card Content */}
-                <div className="divide-y divide-[#f0ece7]">
-                  {assemblyConstituencies.map((constituency) => (
-                    <Link
-                      key={constituency.key}
-                      href={constituency.href}
-                      className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[#fff7f0]"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <div className="grid size-8 shrink-0 place-items-center rounded-xl bg-[#fff0e6] text-[#ea580c]">
-                          <MapPin size={15} aria-hidden="true" />
+                {assembliesQuery.isPending ? (
+                  <div className="divide-y divide-[#f0ece7]" role="status" aria-label={t('Loading assemblies...')}>
+                    {Array.from({ length: 3 }).map((_, idx) => (
+                      <div key={idx} className="flex items-center justify-between gap-3 px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="size-8 animate-pulse rounded-xl bg-[#f1ece6]" />
+                          <div className="h-3.5 w-40 animate-pulse rounded bg-[#f1ece6]" />
                         </div>
-                        <span className="truncate text-xs font-bold text-[#282521] sm:text-sm">
-                          {t(constituency.label)}
-                        </span>
+                        <div className="h-6 w-20 animate-pulse rounded-lg bg-[#f1ece6]" />
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#f8f5f1] px-2.5 py-1.5">
-                        <Users size={13} className="text-[#ea580c]" aria-hidden="true" />
-                        <span className="text-xs font-extrabold text-[#282521]">
-                          {partyQuery.isPending
-                            ? '—'
-                            : formatCount(constituency.totalVoters)}
-                        </span>
-                        <span className="text-[11px] font-medium text-[#7a746d]">
-                          {t('Voters')}
-                        </span>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                ) : assembliesQuery.isError ? (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-2 px-4 py-3.5 text-xs text-rose-700"
+                  >
+                    <span>{assembliesQuery.error.message}</span>
+                    {isAssembliesAuthError ? (
+                      <Link href="/login" className="shrink-0 font-bold text-[#d95424] hover:underline">
+                        {t('Login')}
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void assembliesQuery.refetch()}
+                        className="shrink-0 cursor-pointer font-bold text-[#d95424] hover:underline"
+                      >
+                        {t('Retry')}
+                      </button>
+                    )}
+                  </div>
+                ) : assemblyConstituencies.length === 0 ? (
+                  <p className="px-4 py-4 text-center text-xs text-[#7a746d]">
+                    {t('No assemblies found')}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#f0ece7]">
+                    {assemblyConstituencies.map((constituency) => (
+                      <Link
+                        key={constituency.id}
+                        href={`/assembly-constituency/${getAssemblySlug(constituency)}`}
+                        className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[#fff7f0]"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="grid size-8 shrink-0 place-items-center rounded-xl bg-[#fff0e6] text-[#ea580c]">
+                            <MapPin size={15} aria-hidden="true" />
+                          </div>
+                          <span className="truncate text-xs font-bold text-[#282521] sm:text-sm">
+                            {constituency.name}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#f8f5f1] px-2.5 py-1.5">
+                          <Users size={13} className="text-[#ea580c]" aria-hidden="true" />
+                          <span className="text-xs font-extrabold text-[#282521]">
+                            {formatCount(constituency.voterCount)}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#7a746d]">
+                            {t('Voters')}
+                          </span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
 
@@ -823,31 +844,13 @@ export default function HomePage() {
                 <span>{t('Advance Search')}</span>
               </Link>
               <Link
-                href="/search?constituency=Maval"
+                href="/assembly-constituency"
                 tabIndex={showMenu ? 0 : -1}
                 onClick={() => setShowMenu(false)}
                 className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#282521] transition hover:bg-[#fff7f0] hover:text-[#ea580c]"
               >
                 <MapPin size={18} className="shrink-0 text-[#ea580c]" aria-hidden="true" />
-                <span>{t('Maval Assembly Constituency')}</span>
-              </Link>
-              <Link
-                href="/search?constituency=Pimpri"
-                tabIndex={showMenu ? 0 : -1}
-                onClick={() => setShowMenu(false)}
-                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#282521] transition hover:bg-[#fff7f0] hover:text-[#ea580c]"
-              >
-                <MapPin size={18} className="shrink-0 text-[#ea580c]" aria-hidden="true" />
-                <span>{t('Pimpri Assembly Constituency')}</span>
-              </Link>
-              <Link
-                href="/search?constituency=Chinchwad"
-                tabIndex={showMenu ? 0 : -1}
-                onClick={() => setShowMenu(false)}
-                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#282521] transition hover:bg-[#fff7f0] hover:text-[#ea580c]"
-              >
-                <MapPin size={18} className="shrink-0 text-[#ea580c]" aria-hidden="true" />
-                <span>{t('Chinchwad Assembly Constituency')}</span>
+                <span>{t('Assembly Constituency')}</span>
               </Link>
             </div>
 

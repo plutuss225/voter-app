@@ -18,9 +18,9 @@ import { useLanguage } from '@/components/LanguageProvider'
 import { useRequireExecutive } from '@/components/RoleGuard'
 import { fieldExecutivePartyQueryOptions } from '@/lib/field-executive-party'
 import {
-  fetchExecutiveVotersPage,
+  ADVANCE_SEARCH_DEFAULT_LIMIT,
+  fetchExecutiveVotersAdvanceSearch,
   FieldExecutiveVotersError,
-  INITIAL_VOTERS_LIMIT,
   type ExecutiveVoter,
 } from '@/lib/field-executive-voters'
 
@@ -51,94 +51,26 @@ function getInitials(name: string): string {
   return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase()
 }
 
-function matchesFilters(voter: ExecutiveVoter, filters: AdvanceSearchFilters): boolean {
-  const fullName = voter.fullName.trim().toLowerCase()
-  const nameTokens = [
-    filters.name.trim().toLowerCase(),
-    filters.middleName.trim().toLowerCase(),
-    filters.surname.trim().toLowerCase(),
-  ].filter(Boolean)
-
-  for (const token of nameTokens) {
-    if (!fullName.includes(token)) {
-      return false
-    }
-  }
-
-  const voterId = filters.voterId.trim().toLowerCase()
-  if (voterId && !(voter.epicNumber ?? '').toLowerCase().includes(voterId)) {
-    return false
-  }
-
-  const address = filters.address.trim().toLowerCase()
-  if (address) {
-    const combinedAddress = [
-      voter.villageLocal,
-      voter.family?.addressLine,
-      voter.family?.houseNo,
-      voter.family?.pollingBooth,
-      voter.family?.city,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
-
-    if (!combinedAddress.includes(address)) {
-      return false
-    }
-  }
-
-  const age = filters.age.trim()
-  if (age) {
-    const parsedAge = Number(age)
-    if (!Number.isNaN(parsedAge) && voter.age !== parsedAge) {
-      return false
-    }
-  }
-
-  const ward = filters.ward.trim().toLowerCase()
-  if (ward) {
-    const wardNo = (voter.wardNo ?? '').toLowerCase()
-    const wardName = (voter.wardName ?? '').toLowerCase()
-    if (!wardNo.includes(ward) && !wardName.includes(ward)) {
-      return false
-    }
-  }
-
-  return true
-}
-
-function buildSearchTerm(filters: AdvanceSearchFilters): string {
-  if (filters.voterId.trim()) return filters.voterId.trim()
-
-  const nameParts = [
-    filters.name.trim(),
-    filters.middleName.trim(),
-    filters.surname.trim(),
-  ].filter(Boolean)
-  if (nameParts.length > 0) return nameParts.join(' ')
-
-  if (filters.address.trim()) return filters.address.trim()
-  return ''
-}
-
 export default function AdvanceSearchPage() {
   useRequireExecutive()
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
 
   const [filters, setFilters] = useState<AdvanceSearchFilters>(EMPTY_FILTERS)
   const [appliedFilters, setAppliedFilters] = useState<AdvanceSearchFilters | null>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
   const [results, setResults] = useState<ExecutiveVoter[]>([])
+  const [totalCount, setTotalCount] = useState<number | null>(null)
   const [isSearching, setIsSearching] = useState(false)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [isAuthError, setIsAuthError] = useState(false)
   const [pageInfo, setPageInfo] = useState<{
     nextPage: number
-    nextOffset: number
     hasMore: boolean
   } | null>(null)
+
+  const numberLocale = language === 'mr' ? 'mr-IN' : 'en-IN'
+  const formatCount = (value: number) => value.toLocaleString(numberLocale)
 
   const partyQuery = useQuery(fieldExecutivePartyQueryOptions)
   const wardOptions = (partyQuery.data?.wards ?? []).flatMap((ward) => {
@@ -150,9 +82,10 @@ export default function AdvanceSearchPage() {
     if (!wardNo && !wardName) return []
     return {
       value: wardNo || wardName,
-      label: wardNo && wardName && !wardName.includes(wardNo)
-        ? `Ward ${wardNo} - ${wardName}`
-        : wardName,
+      label:
+        wardNo && wardName && !wardName.includes(wardNo)
+          ? `Ward ${wardNo} - ${wardName}`
+          : wardName,
     }
   })
 
@@ -167,7 +100,6 @@ export default function AdvanceSearchPage() {
   async function runSearch(
     targetFilters: AdvanceSearchFilters,
     page = 1,
-    offset = 0,
     append = false,
   ) {
     if (append) {
@@ -181,25 +113,23 @@ export default function AdvanceSearchPage() {
     try {
       const wardInput = targetFilters.ward.trim()
       const isNumericWard = /^\d+$/.test(wardInput)
-      const response = await fetchExecutiveVotersPage(
-        {
-          wardNo: isNumericWard ? wardInput : undefined,
-          wardName: wardInput && !isNumericWard ? wardInput : undefined,
-          search: buildSearchTerm(targetFilters) || undefined,
-          area: targetFilters.address.trim() || undefined,
-        },
-        { page, offset, limit: INITIAL_VOTERS_LIMIT },
-      )
+      const response = await fetchExecutiveVotersAdvanceSearch({
+        name: targetFilters.name || undefined,
+        middleName: targetFilters.middleName || undefined,
+        surname: targetFilters.surname || undefined,
+        voterId: targetFilters.voterId || undefined,
+        address: targetFilters.address || undefined,
+        age: targetFilters.age || undefined,
+        wardNo: isNumericWard ? wardInput : undefined,
+        wardName: wardInput && !isNumericWard ? wardInput : undefined,
+        page,
+        limit: ADVANCE_SEARCH_DEFAULT_LIMIT,
+      })
 
-      const filteredBatch = response.data.filter((voter) =>
-        matchesFilters(voter, targetFilters),
-      )
-
-      setResults((current) => (append ? [...current, ...filteredBatch] : filteredBatch))
+      setResults((current) => (append ? [...current, ...response.data] : response.data))
+      setTotalCount(response.pagination.total)
       setPageInfo({
         nextPage: response.pagination.nextPage ?? page + 1,
-        nextOffset:
-          response.pagination.nextOffset ?? offset + response.data.length,
         hasMore: response.pagination.hasMore,
       })
     } catch (error) {
@@ -213,6 +143,7 @@ export default function AdvanceSearchPage() {
       )
       if (!append) {
         setResults([])
+        setTotalCount(null)
         setPageInfo(null)
       }
     } finally {
@@ -231,7 +162,7 @@ export default function AdvanceSearchPage() {
     }
 
     setAppliedFilters(filters)
-    void runSearch(filters, 1, 0, false)
+    void runSearch(filters, 1, false)
   }
 
   function handleReset() {
@@ -239,10 +170,13 @@ export default function AdvanceSearchPage() {
     setAppliedFilters(null)
     setValidationError(null)
     setResults([])
+    setTotalCount(null)
     setSearchError(null)
     setIsAuthError(false)
     setPageInfo(null)
   }
+
+  const displayCount = totalCount ?? results.length
 
   return (
     <main className="min-h-screen bg-[#f8f7f5] pb-28 text-[#282521] md:pb-16">
@@ -462,7 +396,7 @@ export default function AdvanceSearchPage() {
                 </h2>
                 {!isSearching && !searchError && (
                   <span className="text-xs font-semibold text-[#ea580c]">
-                    {results.length} {t('found')}
+                    {formatCount(displayCount)} {t('found')}
                   </span>
                 )}
               </div>
@@ -558,7 +492,6 @@ export default function AdvanceSearchPage() {
                         void runSearch(
                           appliedFilters,
                           pageInfo.nextPage,
-                          pageInfo.nextOffset,
                           true,
                         )
                       }
