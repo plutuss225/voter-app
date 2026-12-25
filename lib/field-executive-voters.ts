@@ -408,7 +408,6 @@ export function fieldExecutiveVotersInfiniteQueryOptions(
 
   return infiniteQueryOptions({
     queryKey: ['field-executive-voters', normalizedFilters] as const,
-    enabled: Boolean(normalizedFilters.wardNo || normalizedFilters.wardName),
     initialPageParam: {
       page: 1,
       offset: 0,
@@ -1497,4 +1496,133 @@ export function eventVisitsInfiniteQueryOptions(
         (error.status === 401 || error.status === 403)
       ) && failureCount < 1,
   })
+}
+
+export interface AdvanceSearchVotersFilters {
+  name?: string
+  middleName?: string
+  surname?: string
+  voterId?: string
+  address?: string
+  age?: number | string
+  wardNo?: string
+  wardName?: string
+  page?: number
+  limit?: number
+}
+
+export interface AdvanceSearchVotersResponse {
+  data: ExecutiveVoter[]
+  pagination: ScrollPaginationMeta
+}
+
+export const ADVANCE_SEARCH_DEFAULT_LIMIT = 20
+
+export async function fetchExecutiveVotersAdvanceSearch(
+  filters: AdvanceSearchVotersFilters,
+  signal?: AbortSignal,
+): Promise<AdvanceSearchVotersResponse> {
+  const params = new URLSearchParams()
+
+  if (filters.name?.trim()) params.set('name', filters.name.trim())
+  if (filters.middleName?.trim()) params.set('middleName', filters.middleName.trim())
+  if (filters.surname?.trim()) params.set('surname', filters.surname.trim())
+  if (filters.voterId?.trim()) params.set('voterId', filters.voterId.trim())
+  if (filters.address?.trim()) params.set('address', filters.address.trim())
+
+  if (filters.age !== undefined && filters.age !== null && String(filters.age).trim() !== '') {
+    const parsedAge = Number(filters.age)
+    if (Number.isInteger(parsedAge) && parsedAge > 0) {
+      params.set('age', String(parsedAge))
+    }
+  }
+
+  if (filters.wardNo?.trim()) params.set('wardNo', filters.wardNo.trim())
+  if (filters.wardName?.trim()) params.set('wardName', filters.wardName.trim())
+
+  const page = filters.page && filters.page > 0 ? filters.page : 1
+  const limit =
+    filters.limit && filters.limit > 0 ? filters.limit : ADVANCE_SEARCH_DEFAULT_LIMIT
+  params.set('page', String(page))
+  params.set('limit', String(limit))
+
+  const headers: HeadersInit = {
+    Accept: 'application/json',
+    'x-lang': getStoredLanguage(),
+  }
+  if (typeof window !== 'undefined') {
+    const token = window.localStorage.getItem(fieldExecutiveTokenStorageKey)
+    if (token) {
+      headers.Authorization = `Bearer ${token}`
+    }
+  }
+
+  let response: Response
+  try {
+    response = await fetch(
+      getBackendUrl(`/field-executives/voters/advance-search?${params.toString()}`),
+      {
+        headers,
+        cache: 'no-store',
+        signal,
+      },
+    )
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error
+    }
+    throw new FieldExecutiveVotersError(
+      'Unable to reach the advance voter search service.',
+      502,
+    )
+  }
+
+  let responseBody: unknown
+  try {
+    responseBody = await response.json()
+  } catch {
+    throw new FieldExecutiveVotersError(
+      'The advance voter search service returned an invalid response.',
+      response.status,
+    )
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      clearExecutiveAuthStorage()
+    }
+    throw new FieldExecutiveVotersError(
+      getErrorMessage(responseBody) ??
+        `Could not search voters (status ${response.status}).`,
+      response.status,
+    )
+  }
+
+  const rawList = Array.isArray(responseBody)
+    ? responseBody
+    : isRecord(responseBody) && Array.isArray(responseBody.data)
+      ? responseBody.data
+      : null
+
+  if (!rawList) {
+    throw new FieldExecutiveVotersError(
+      'The advance voter search service returned an invalid response.',
+      502,
+    )
+  }
+
+  const voters = rawList
+    .map(normalizeVoter)
+    .filter((item): item is ExecutiveVoter => item !== null)
+
+  const pagination = normalizePagination(
+    isRecord(responseBody) ? responseBody.pagination : undefined,
+    { page, offset: (page - 1) * limit, limit },
+    voters.length,
+  )
+
+  return {
+    data: voters,
+    pagination,
+  }
 }

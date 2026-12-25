@@ -80,10 +80,10 @@ export function SplashScreen() {
   return (
     <div className="splash-screen" role="status" aria-label="Vishwa-Parv">
       <Image
-        src="/logo.jpeg"
+        src="/icon.png"
         alt="Vishwa-Parv"
-        width={395}
-        height={350}
+        width={485}
+        height={489}
         preload
         unoptimized
         className={`splash-screen__logo${isExiting ? ' splash-screen__logo--exiting' : ''}`}

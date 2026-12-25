@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { useQuery } from '@tanstack/react-query'
@@ -10,6 +10,11 @@ import { useLanguage } from '@/components/LanguageProvider'
 import { useRequireExecutive, useUserRole } from '@/components/RoleGuard'
 import { ThemedDropdown } from '@/components/ThemedDropdown'
 import { normalizeUserRole } from '@/lib/api-client'
+import {
+  FieldExecutiveAssembliesError,
+  fieldExecutiveAssembliesQueryOptions,
+  getAssemblySlug,
+} from '@/lib/field-executive-assemblies'
 import {
   FieldExecutivePartyError,
   fieldExecutivePartyQueryOptions,
@@ -25,10 +30,10 @@ import { FieldExecutiveVotersError } from '@/lib/field-executive-voters'
 import { statusColors } from '@/lib/voter-status'
 import {
   Bell,
+  Menu,
+  Search,
   Users,
-  Calendar,
   MapPin,
-  Send,
   FileText,
   ShieldCheck,
   ArrowRight,
@@ -38,9 +43,29 @@ import {
 export default function HomePage() {
   useRequireExecutive()
   const { language, t } = useLanguage()
+  const [showMenu, setShowMenu] = useState(false)
   const [showNotificationModal, setShowNotificationModal] = useState(false)
   const [showReportsModal, setShowReportsModal] = useState(false)
   const [selectedWard, setSelectedWard] = useState('')
+
+  useEffect(() => {
+    if (!showMenu) return
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setShowMenu(false)
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [showMenu])
 
   const storedRole = useUserRole()
   const profileQuery = useQuery(fieldExecutiveProfileQueryOptions)
@@ -51,6 +76,7 @@ export default function HomePage() {
   const dailyTrendQuery = useQuery(executiveDailyVisitsTrendQueryOptions(isDailyTrendRole))
   const voterCountsQuery = useQuery(fieldExecutiveVoterCountsQueryOptions())
   const partyQuery = useQuery(fieldExecutivePartyQueryOptions)
+  const assembliesQuery = useQuery(fieldExecutiveAssembliesQueryOptions())
 
   const voterCountsData = voterCountsQuery.data
   const wardOptions = (partyQuery.data?.wards ?? []).flatMap((ward) => {
@@ -87,8 +113,11 @@ export default function HomePage() {
     }),
   )
   const wardVoterStatus = wardVoterStatusQuery.data
-  const planVoterCount =
-    wardVoterStatus?.totalVoters ?? selectedWardOption?.voterCount
+  const assemblyConstituencies = assembliesQuery.data ?? []
+  const isAssembliesAuthError =
+    assembliesQuery.isError &&
+    assembliesQuery.error instanceof FieldExecutiveAssembliesError &&
+    assembliesQuery.error.status === 401
   const totalVotersCount = voterCountsData?.totalVotersCount
   const visitedVotersCount = voterCountsData?.visitedVotersCount
   const supportsPercent = voterCountsData?.supportsPercent
@@ -134,48 +163,48 @@ export default function HomePage() {
   return (
     <main className="min-h-screen bg-[#f8f7f5] pb-28 text-[#282521] md:pb-16">
       {/* Mobile Shell Container - Edge to edge hero, centered max-w-md on desktop */}
-      <div className="mx-auto max-w-md bg-[#f8f7f5]">
+      <div className="relative mx-auto max-w-md bg-[#f8f7f5]">
+        {/* Mobile Top Navbar overlaid on Hero Image: Organization logo (left) + Hamburger menu (right) */}
+        <header className="absolute inset-x-0 top-0 z-30 px-3 pt-[max(env(safe-area-inset-top),8px)] sm:px-3.5 sm:pt-2.5">
+          <div>
+            <nav
+              aria-label={t('Mobile navigation bar')}
+              className="flex items-center justify-between rounded-2xl border border-white/80 bg-white/90 p-1.5 shadow-sm backdrop-blur-md"
+            >
+              <Link
+                href="/"
+                aria-label={t('Shivsena')}
+                className="flex min-w-0 items-center gap-2 rounded-xl py-1 pl-1 pr-2"
+              >
+                <Image
+                  src="/shivsenaLogo.png"
+                  alt=""
+                  width={64}
+                  height={64}
+                  className="size-12 shrink-0 rounded-xl object-contain"
+                />
+                <span className="truncate text-sm font-bold leading-tight text-[#282521]">
+                  {t('Shivsena')}
+                </span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => setShowMenu((open) => !open)}
+                aria-label={t('Open menu')}
+                aria-expanded={showMenu}
+                aria-haspopup="dialog"
+                className="relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-[#ebe5de] bg-white text-[#282521] hover:border-[#ea580c]/40 hover:bg-[#fff7f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
+              >
+                <Menu size={18} aria-hidden="true" />
+              </button>
+            </nav>
+          </div>
+        </header>
+
         {/* 1. Hero Section: Full-width banner matching natural image aspect ratio */}
         <div className="relative z-0 w-full overflow-hidden bg-white">
           <div className="relative w-full pt-6">
-            {/* Mobile Top Navbar inside Hero Image: Organization logo (left) + Notification bell (right) */}
-            <header className="absolute inset-x-0 top-0 z-10 px-3 pt-[max(env(safe-area-inset-top),8px)] sm:px-3.5 sm:pt-2.5">
-              <nav
-                aria-label={t('Mobile navigation bar')}
-                className="flex items-center justify-between rounded-2xl border border-white/80 bg-white/90 p-1.5 shadow-sm backdrop-blur-md"
-              >
-                <Link
-                  href="/"
-                  aria-label={t('Shivsena')}
-                  className="flex min-w-0 items-center gap-2 rounded-xl py-1 pl-1 pr-2"
-                >
-                  <Image
-                    src="/shivsenaLogo.png"
-                    alt=""
-                    width={64}
-                    height={64}
-                    className="size-12 shrink-0 rounded-xl object-contain"
-                  />
-                  <span className="truncate text-sm font-bold leading-tight text-[#282521]">
-                    {t('Shivsena')}
-                  </span>
-                </Link>
-
-                <button
-                  type="button"
-                  onClick={() => setShowNotificationModal(true)}
-                  aria-label={t('View notifications')}
-                  className="relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-[#ebe5de] bg-white text-[#282521] hover:border-[#ea580c]/40 hover:bg-[#fff7f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
-                >
-                  <Bell size={18} aria-hidden="true" />
-                  <span
-                    aria-hidden="true"
-                    className="absolute right-1.5 top-1.5 size-2 rounded-full bg-[#ea580c] ring-2 ring-white"
-                  />
-                </button>
-              </nav>
-            </header>
-
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/Hero.jpeg"
@@ -245,14 +274,16 @@ export default function HomePage() {
           <div className="space-y-4 px-3.5 pt-3 sm:px-4">
             <FieldExecutiveWelcome />
 
-            {/* Today's Plan Section */}
-            <section aria-label={t("Today's campaign plan")}>
+            {/* All Assembly Constituency Section */}
+            <section aria-label={t('All Assembly Constituency')}>
               <div className="overflow-hidden rounded-2xl border border-[#ebe5de] bg-white shadow-sm">
                 {/* Orange Card Header */}
                 <div className="flex items-center justify-between bg-gradient-to-r from-[#f27b32] to-[#ea580c] px-4 py-2.5 text-white">
                   <div className="flex items-center gap-2">
-                    <Calendar size={16} />
-                    <span className="text-xs font-bold sm:text-sm">{t("Today's Plan")}</span>
+                    <MapPin size={16} aria-hidden="true" />
+                    <span className="text-xs font-bold sm:text-sm">
+                      {t('All Assembly Constituency')}
+                    </span>
                   </div>
                   <Link
                     href="/wards"
@@ -264,63 +295,71 @@ export default function HomePage() {
                 </div>
 
                 {/* Card Content */}
-                <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  {partyQuery.isPending ? (
-                    <p role="status" className="text-xs text-[#7a746d]">
-                      {t('Loading assigned party and wards...')}
-                    </p>
-                  ) : partyQuery.isError ? (
-                    <p role="alert" className="text-xs text-rose-700">
-                      {partyQuery.error.message}
-                    </p>
-                  ) : !selectedWardOption ? (
-                    <p className="text-xs text-[#7a746d]">
-                      {t('No wards are assigned to this account.')}
-                    </p>
-                  ) : (
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <MapPin size={16} className="shrink-0 text-[#ea580c]" />
-                        <p className="truncate text-xs font-bold text-[#282521] sm:text-sm">
-                          {selectedWardOption.label}
-                        </p>
+                {assembliesQuery.isPending ? (
+                  <div className="divide-y divide-[#f0ece7]" role="status" aria-label={t('Loading assemblies...')}>
+                    {Array.from({ length: 3 }).map((_, idx) => (
+                      <div key={idx} className="flex items-center justify-between gap-3 px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="size-8 animate-pulse rounded-xl bg-[#f1ece6]" />
+                          <div className="h-3.5 w-40 animate-pulse rounded bg-[#f1ece6]" />
+                        </div>
+                        <div className="h-6 w-20 animate-pulse rounded-lg bg-[#f1ece6]" />
                       </div>
-                      <div className="mt-1 flex min-w-0 items-center gap-2 pl-5 text-[11px] text-[#7a746d]">
-                        <Users size={12} className="shrink-0" />
-                        {planVoterCount !== null && planVoterCount !== undefined ? (
-                          <span className="shrink-0">
-                            {formatCount(planVoterCount)} {t('Voters')}
+                    ))}
+                  </div>
+                ) : assembliesQuery.isError ? (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-2 px-4 py-3.5 text-xs text-rose-700"
+                  >
+                    <span>{assembliesQuery.error.message}</span>
+                    {isAssembliesAuthError ? (
+                      <Link href="/login" className="shrink-0 font-bold text-[#d95424] hover:underline">
+                        {t('Login')}
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void assembliesQuery.refetch()}
+                        className="shrink-0 cursor-pointer font-bold text-[#d95424] hover:underline"
+                      >
+                        {t('Retry')}
+                      </button>
+                    )}
+                  </div>
+                ) : assemblyConstituencies.length === 0 ? (
+                  <p className="px-4 py-4 text-center text-xs text-[#7a746d]">
+                    {t('No assemblies found')}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#f0ece7]">
+                    {assemblyConstituencies.map((constituency) => (
+                      <Link
+                        key={constituency.id}
+                        href={`/assembly-constituency/${getAssemblySlug(constituency)}`}
+                        className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[#fff7f0]"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="grid size-8 shrink-0 place-items-center rounded-xl bg-[#fff0e6] text-[#ea580c]">
+                            <MapPin size={15} aria-hidden="true" />
+                          </div>
+                          <span className="truncate text-xs font-bold text-[#282521] sm:text-sm">
+                            {constituency.name}
                           </span>
-                        ) : wardVoterStatusQuery.isPending ? (
-                          <span>{t('Loading voter count...')}</span>
-                        ) : wardVoterStatusQuery.isError ? (
-                          <span role="alert" className="truncate text-rose-700">
-                            {wardVoterStatusQuery.error.message}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#f8f5f1] px-2.5 py-1.5">
+                          <Users size={13} className="text-[#ea580c]" aria-hidden="true" />
+                          <span className="text-xs font-extrabold text-[#282521]">
+                            {formatCount(constituency.voterCount)}
                           </span>
-                        ) : (
-                          <span>{t('Voter count unavailable.')}</span>
-                        )}
-                        {selectedWardOption.context && (
-                          <>
-                            <span aria-hidden="true">•</span>
-                            <span className="truncate">{selectedWardOption.context}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Start Visit CTA Button */}
-                  {selectedWardOption && !partyQuery.isPending && !partyQuery.isError && (
-                    <Link
-                      href="/search"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f27b32] to-[#ea580c] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:from-[#e56d25] hover:to-[#da4e04]"
-                    >
-                      <Send size={13} />
-                      <span>{t('Start Visit')}</span>
-                    </Link>
-                  )}
-                </div>
+                          <span className="text-[11px] font-medium text-[#7a746d]">
+                            {t('Voters')}
+                          </span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
 
@@ -744,6 +783,99 @@ export default function HomePage() {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Slide-in Right Side Drawer Menu */}
+      <div
+        aria-hidden={!showMenu}
+        className={`fixed inset-0 z-50 transition-opacity duration-300 ease-out ${
+          showMenu
+            ? 'pointer-events-auto opacity-100'
+            : 'pointer-events-none opacity-0'
+        }`}
+      >
+        {/* Backdrop */}
+        <div
+          onClick={() => setShowMenu(false)}
+          className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
+        />
+
+        {/* Drawer Panel */}
+        <aside
+          role="dialog"
+          aria-modal={showMenu}
+          aria-label={t('Open menu')}
+          className={`absolute inset-y-0 right-0 flex w-72 max-w-[82vw] flex-col bg-white shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            showMenu ? 'translate-x-0' : 'translate-x-full'
+          }`}
+        >
+          <div className="flex items-center justify-between border-b border-[#f0ece7] px-4 py-3.5 pt-[max(env(safe-area-inset-top),14px)]">
+            <div className="flex min-w-0 items-center gap-2">
+              <Image
+                src="/shivsenaLogo.png"
+                alt=""
+                width={40}
+                height={40}
+                className="size-9 shrink-0 rounded-lg object-contain"
+              />
+              <span className="truncate text-sm font-bold text-[#282521]">
+                {t('Shivsena')}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMenu(false)}
+              aria-label={t('Close')}
+              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-[#ebe5de] bg-white text-[#282521] transition hover:border-[#ea580c]/40 hover:bg-[#fff7f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+
+          <nav aria-label={t('Open menu')} className="flex-1 overflow-y-auto p-3">
+            <div className="space-y-1">
+              <Link
+                href="/advance-search"
+                tabIndex={showMenu ? 0 : -1}
+                onClick={() => setShowMenu(false)}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#282521] transition hover:bg-[#fff7f0] hover:text-[#ea580c]"
+              >
+                <Search size={18} className="shrink-0 text-[#ea580c]" aria-hidden="true" />
+                <span>{t('Advance Search')}</span>
+              </Link>
+              <Link
+                href="/assembly-constituency"
+                tabIndex={showMenu ? 0 : -1}
+                onClick={() => setShowMenu(false)}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#282521] transition hover:bg-[#fff7f0] hover:text-[#ea580c]"
+              >
+                <MapPin size={18} className="shrink-0 text-[#ea580c]" aria-hidden="true" />
+                <span>{t('Assembly Constituency')}</span>
+              </Link>
+            </div>
+
+            <div className="my-2.5 border-t border-[#f0ece7]" role="separator" />
+
+            <button
+              type="button"
+              tabIndex={showMenu ? 0 : -1}
+              onClick={() => {
+                setShowMenu(false)
+                setShowNotificationModal(true)
+              }}
+              className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#282521] transition hover:bg-[#fff7f0] hover:text-[#ea580c]"
+            >
+              <span className="flex items-center gap-3">
+                <Bell size={18} className="shrink-0 text-[#ea580c]" aria-hidden="true" />
+                <span>{t('Notification')}</span>
+              </span>
+              <span
+                aria-hidden="true"
+                className="size-2.5 rounded-full bg-[#ea580c]"
+              />
+            </button>
+          </nav>
+        </aside>
       </div>
 
       {/* Notifications Modal */}
